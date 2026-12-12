@@ -1,0 +1,248 @@
+'use client'
+import { Stars } from '@react-three/drei'
+import { useFrame } from '@react-three/fiber'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import * as THREE from 'three'
+import { Instanced } from './Instanced'
+import { Landmarks } from './Landmarks'
+import { Snow } from './Snow'
+import { FIRE, LAKE, festoon, PLAZA, ROADS, W, WORLD_R, halos, height, lakeR, smoke, treeBulbs, TREE_S } from './world'
+
+const CAST = new Set(['cottage', 'stall', 'tree-star', 'streetlamp', 'snowman'])
+const flat = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }
+
+function Terrain() {
+  const geo = useMemo(() => {
+    const S = WORLD_R * 2 + 40
+    const g = new THREE.PlaneGeometry(S, S, 230, 230).rotateX(-Math.PI / 2)
+    const p = g.attributes.position
+    for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i)))
+    g.computeVertexNormals()
+    return g
+  }, [])
+  return (
+    <mesh geometry={geo} receiveShadow>
+      <meshStandardMaterial color="#dfe6f3" roughness={1} />
+    </mesh>
+  )
+}
+
+/** Ribbon following the terrain along a road polyline. */
+function RoadMesh({ pts, w }: { pts: [number, number][]; w: number }) {
+  const geo = useMemo(() => {
+    const v: number[] = [], idx: number[] = []
+    pts.forEach(([x, z], i) => {
+      const [ax, az] = pts[Math.max(0, i - 1)], [bx, bz] = pts[Math.min(pts.length - 1, i + 1)]
+      const l = Math.hypot(bx - ax, bz - az) || 1, nx = (bz - az) / l, nz = -(bx - ax) / l
+      for (const s of [-1, 1]) {
+        const px = x + nx * s * w / 2, pz = z + nz * s * w / 2
+        v.push(px, height(px, pz) + 0.07, pz)
+      }
+      if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i)
+    })
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3))
+    g.setIndex(idx)
+    g.computeVertexNormals()
+    return g
+  }, [pts, w])
+  return (
+    <mesh geometry={geo} receiveShadow>
+      <meshStandardMaterial color="#b4bdd0" roughness={1} side={THREE.DoubleSide} {...flat} />
+    </mesh>
+  )
+}
+
+function Lake() {
+  const geo = useMemo(() => {
+    const g = new THREE.CircleGeometry(1, 64).rotateX(-Math.PI / 2)
+    const p = g.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i), r = lakeR(Math.atan2(x, z))
+      p.setXYZ(i, x * r, 0, z * r)
+    }
+    return g
+  }, [])
+  return (
+    <mesh geometry={geo} position={[LAKE.x, 0.08, LAKE.z]}>
+      <meshStandardMaterial color="#a8cde3" roughness={0.15} metalness={0.25} {...flat} />
+    </mesh>
+  )
+}
+
+function Ground() {
+  return (
+    <group>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.04} receiveShadow>
+        <circleGeometry args={[PLAZA, 96]} />
+        <meshStandardMaterial color="#c9d0e0" roughness={1} {...flat} />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.05}>
+        <ringGeometry args={[PLAZA - 2.5, PLAZA, 96]} />
+        <meshStandardMaterial color="#e8edf8" roughness={1} {...flat} />
+      </mesh>
+      {Object.entries(ROADS).map(([k, r]) => <RoadMesh key={k} pts={r.pts} w={r.w} />)}
+      <Lake />
+    </group>
+  )
+}
+
+/** Soft rising chimney smoke: a handful of fading billboards per chimney. */
+function Smoke() {
+  const mat = useRef<THREE.ShaderMaterial>(null!)
+  const { pos, seed } = useMemo(() => {
+    const P: number[] = [], S: number[] = [];
+    smoke.forEach(([x, y, z]) => { for (let i = 0; i < 10; i++) { P.push(x, y, z); S.push(i / 10 + Math.random() * 0.05) } })
+    return { pos: new Float32Array(P), seed: new Float32Array(S) }
+  }, [])
+  useFrame(({ clock }) => (mat.current.uniforms.uTime.value = clock.elapsedTime))
+  return (
+    <points frustumCulled={false}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[pos, 3]} />
+        <bufferAttribute attach="attributes-aSeed" args={[seed, 1]} />
+      </bufferGeometry>
+      <shaderMaterial ref={mat} transparent depthWrite={false} uniforms={{ uTime: { value: 0 } }}
+        vertexShader={`uniform float uTime; attribute float aSeed; varying float vA;
+          void main(){ float t = fract(uTime*0.09 + aSeed); vec3 p = position;
+            p.y += t*7.; p.x += t*t*3. + sin(aSeed*50.+t*4.)*0.4; p.z += cos(aSeed*30.)*0.4;
+            vec4 mv = modelViewMatrix*vec4(p,1.); gl_Position = projectionMatrix*mv;
+            gl_PointSize = (30. + t*110.) / -mv.z * 16.; vA = (1.-t) * smoothstep(0.,.08,t) * .9; }`}
+        fragmentShader={`varying float vA; void main(){ float d = length(gl_PointCoord-.5); gl_FragColor = vec4(.78,.8,.86, vA*(1.-smoothstep(.1,.5,d))); }`} />
+    </points>
+  )
+}
+
+/** Campfire: stone ring, two logs, and ~28 additive flame particles that rise, shrink and cool from yellow to red. */
+function Campfire() {
+  const mat = useRef<THREE.ShaderMaterial>(null!)
+  const { pos, seed } = useMemo(() => {
+    const P: number[] = [], S: number[] = []
+    for (let i = 0; i < 28; i++) { P.push(FIRE.x, 0.3, FIRE.z); S.push(i / 28) }
+    return { pos: new Float32Array(P), seed: new Float32Array(S) }
+  }, [])
+  useFrame(({ clock }) => (mat.current.uniforms.uTime.value = clock.elapsedTime))
+  const y = height(FIRE.x, FIRE.z)
+  return (
+    <group position={[FIRE.x, y, FIRE.z]}>
+      {Array.from({ length: 9 }, (_, i) => (
+        <mesh key={i} position={[Math.sin(i * 0.698) * 1.1, 0.14, Math.cos(i * 0.698) * 1.1]} rotation-y={i * 0.698} scale={[0.34, 0.26, 0.24]}>
+          <dodecahedronGeometry args={[1, 0]} /><meshStandardMaterial color="#6b7080" roughness={1} />
+        </mesh>
+      ))}
+      {[0.5, -0.5].map((r) => (
+        <mesh key={r} position-y={0.22} rotation={[Math.PI / 2, 0, r]}>
+          <cylinderGeometry args={[0.11, 0.11, 1.5, 6]} /><meshStandardMaterial color="#3b2a1e" roughness={1} />
+        </mesh>
+      ))}
+      <points frustumCulled={false} position={[0, 0.2, 0]}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[new Float32Array(pos.length), 3]} />
+          <bufferAttribute attach="attributes-aSeed" args={[seed, 1]} />
+        </bufferGeometry>
+        <shaderMaterial ref={mat} transparent depthWrite={false} blending={THREE.AdditiveBlending} uniforms={{ uTime: { value: 0 } }}
+          vertexShader={`uniform float uTime; attribute float aSeed; varying float vT;
+            void main(){ float t = fract(uTime*0.9 + aSeed); vT = t;
+              vec3 p = vec3(sin(aSeed*80.+uTime*3.)*0.28*(1.-t), t*1.9, cos(aSeed*60.+uTime*2.)*0.28*(1.-t));
+              vec4 mv = modelViewMatrix*vec4(p,1.); gl_Position = projectionMatrix*mv;
+              gl_PointSize = (1.-t*.75) * 700. / -mv.z; }`}
+          fragmentShader={`varying float vT; void main(){ float d = length(gl_PointCoord-.5); float a = (1.-smoothstep(.05,.5,d)) * (1.-vT);
+            gl_FragColor = vec4(mix(vec3(1.,.82,.35), vec3(.9,.25,.05), vT), a*.9); }`} />
+      </points>
+    </group>
+  )
+}
+
+function FireLight() {
+  const l = useRef<THREE.PointLight>(null!)
+  useFrame(({ clock }) => (l.current.intensity = 140 + Math.sin(clock.elapsedTime * 11) * 25 + Math.sin(clock.elapsedTime * 23) * 15))
+  return <pointLight ref={l} position={[FIRE.x, 1.6, FIRE.z]} color="#ff9a3c" distance={26} decay={2} />
+}
+
+function TreeLights({ bulbs, pulse = false, r = 0.16 * TREE_S / 7 }: { bulbs: typeof treeBulbs; pulse?: boolean; r?: number }) {
+  const ref = useRef<THREE.InstancedMesh>(null!)
+  useLayoutEffect(() => {
+    const m = new THREE.Matrix4(), c = new THREE.Color()
+    bulbs.forEach((b, i) => {
+      ref.current.setMatrixAt(i, m.makeTranslation(b.x, b.y!, b.z))
+      ref.current.setColorAt(i, c.set(b.color!))
+    })
+  }, [bulbs])
+  // pulse scales about the origin, so only the tree at (0,0) may use it
+  useFrame(({ clock }) => pulse && ref.current.scale.setScalar(1 + Math.sin(clock.elapsedTime * 3) * 0.04))
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, bulbs.length]}>
+      <sphereGeometry args={[r, 8, 6]} />
+      <meshBasicMaterial toneMapped={false} />
+    </instancedMesh>
+  )
+}
+
+const haloMat = {
+  vert: `void main(){ vec4 mv = modelViewMatrix * vec4(position,1.); gl_Position = projectionMatrix * mv; gl_PointSize = 420. / -mv.z; }`,
+  frag: `void main(){ float d = length(gl_PointCoord-.5); gl_FragColor = vec4(1.,.72,.35, pow(max(0.,1.-d*2.),2.) * .4); }`,
+}
+function Halos() {
+  const pos = useMemo(() => new Float32Array(halos.flat()), [])
+  return (
+    <points frustumCulled={false}>
+      <bufferGeometry><bufferAttribute attach="attributes-position" args={[pos, 3]} /></bufferGeometry>
+      <shaderMaterial vertexShader={haloMat.vert} fragmentShader={haloMat.frag} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+    </points>
+  )
+}
+
+/** Moon light + shadow box follow the player so a small shadow map stays sharp. */
+function Moon({ target }: { target: React.RefObject<THREE.Object3D | null> }) {
+  const light = useRef<THREE.DirectionalLight>(null!)
+  const sky = useRef<THREE.Group>(null!)
+  useFrame(({ camera }) => {
+    const t = target.current?.position ?? camera.position
+    light.current.position.set(t.x - 30, t.y + 50, t.z - 20)
+    light.current.target.position.copy(t)
+    light.current.target.updateMatrixWorld()
+    sky.current.position.copy(camera.position)
+  })
+  const small = typeof window !== 'undefined' && window.innerWidth < 800
+  return (
+    <>
+      <directionalLight ref={light} color="#a9c0ff" intensity={1.6} castShadow shadow-mapSize={small ? 1024 : 2048}
+        shadow-camera-left={-45} shadow-camera-right={45} shadow-camera-top={45} shadow-camera-bottom={-45}
+        shadow-camera-near={1} shadow-camera-far={140} shadow-bias={-0.0005} shadow-normalBias={0.05} />
+      <group ref={sky}>
+        <Stars radius={220} depth={40} count={4000} factor={6} fade speed={0.5} />
+        <mesh position={[-90, 80, -140]}>
+          <sphereGeometry args={[9, 24, 16]} />
+          <meshBasicMaterial color="#fff4d0" fog={false} toneMapped={false} />
+        </mesh>
+      </group>
+    </>
+  )
+}
+
+export function Scene({ player }: { player: React.RefObject<THREE.Object3D | null> }) {
+  const k = TREE_S / 7
+  return (
+    <>
+      <color attach="background" args={['#0b1330']} />
+      <fog attach="fog" args={['#18224a', 35, 170]} />
+      <hemisphereLight args={['#5f7cc4', '#c9d6f2', 0.9]} />
+      <Moon target={player} />
+      <pointLight position={[0, 17 * k, 0]} color="#ffd98a" intensity={700} distance={55} decay={2} />
+      <pointLight position={[0, 4, 0]} color="#ffb86b" intensity={420} distance={34} decay={2} />
+      <FireLight />
+      <Campfire />
+      <Terrain />
+      <Ground />
+      {Object.entries(W).map(([model, items]) => (
+        <Instanced key={model} model={model} items={items} cast={CAST.has(model)} />
+      ))}
+      <Landmarks />
+      <TreeLights bulbs={treeBulbs} pulse />
+      <TreeLights bulbs={festoon} r={0.12} />
+      <Halos />
+      <Smoke />
+      <Snow />
+    </>
+  )
+}
