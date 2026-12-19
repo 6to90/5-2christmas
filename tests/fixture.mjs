@@ -1,0 +1,54 @@
+import { CAPACITY } from '../src/world.ts'
+import { randomBytes } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
+export const invites = Array.from({ length: CAPACITY }, () => randomBytes(24).toString('hex'))
+export async function launch(port, db = ':memory:', ttl = 600000) {
+  const origin = 'http://127.0.0.1:' + port
+  const child = spawn(process.execPath, ['server.ts'], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(port),
+      GAME_DB: db,
+      GAME_ORIGIN: origin,
+      GAME_CODES: invites.join(','),
+      GAME_ADMIN_CODE: invites[0],
+      GAME_UNTIL: new Date(Date.now() + ttl).toISOString(),
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const stop = async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill()
+      await once(child, 'exit')
+    }
+  }
+  try {
+    await Promise.race([
+      (async () => {
+        for await (const msg of child.stdout) if (msg.toString().includes('Village listening')) return
+        throw Error('Startup failed')
+      })(),
+      delay(15000, null, { ref: false }).then(() => {
+        throw Error('timeout')
+      }),
+    ])
+    return { origin, stop, child }
+  } catch (e) {
+    await stop()
+    throw e
+  }
+}
+
+export async function enter(origin, i) {
+  const res = await fetch(origin + '/session', {
+    method: 'POST',
+    headers: { Origin: origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: '친구' + (i + 1), code: invites[i] }),
+  })
+  if (res.status !== 201) throw Error('Join failed ' + res.status)
+  const { id } = await res.json()
+  return { cookie: res.headers.get('set-cookie').split(';')[0], id }
+}

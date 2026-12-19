@@ -2,7 +2,21 @@
 export type Item = { x: number; y?: number; z: number; yaw?: number; s?: number; color?: string }
 export type Collider = { x: number; z: number; h: number; r?: number; hx?: number; hz?: number; yaw?: number }
 
+export const CAPACITY = 40
 export const WORLD_R = 205
+export const district = { x: 10, z: 235, halfWidth: 84, start: 164, end: 296 }
+export const rink = { x: district.x, z: district.z, w: 38, d: 48 }
+export const onIce = (x:number,z:number) => Math.abs(x-rink.x)<rink.w/2 && Math.abs(z-rink.z)<rink.d/2
+
+// The new block overlaps the circular village edge at the end of the old market road.
+export function boundary(x:number,z:number):[number,number] {
+  const radius = Math.hypot(x,z)
+  if (radius <= WORLD_R) return [x,z]
+  const bx = district.x + Math.min(district.halfWidth,Math.max(-district.halfWidth,x-district.x))
+  const bz = Math.min(district.end,Math.max(district.start,z))
+  if (Math.hypot(bx-x,bz-z) < radius-WORLD_R) return [bx,bz]
+  return [x*WORLD_R/radius,z*WORLD_R/radius]
+}
 export const PLAZA = 30
 export const TREE_S = 8.5
 export const LAKE = { x: 122, z: -62, r: 20 }
@@ -14,11 +28,27 @@ export const HALL = { x: 52, z: 52, yaw: Math.atan2(-52, -52), hw: 12, hd: 15 }
 export const RAIL = { cx: -62, cz: -72, half: 20, r: 20 }
 export const RAIL_LEN = 4 * RAIL.half + 2 * Math.PI * RAIL.r
 export const STATION = { x: -62, z: -43, trackZ: RAIL.cz + RAIL.r }
+export const festival = { x: 110, z: 83 }
+export const viewingArea = { x: festival.x + 8, z: festival.z - 1.5 }
+export const garage = { x: 85, z: 65 }
+export const school = { x: 140, z: 48 }
+export const rockefeller = { x: 93, z: 115 }
+export const timesSquare = { x: 42, z: 124 }
+export const raceCourse: [number, number][] = [
+  [82, 72], [87, 57], [107, 50], [129, 54], [139, 72], [140, 94],
+  [132, 111], [113, 119], [95, 110], [82, 91], [82, 72],
+]
 
 const sstep = (a: number, b: number, v: number) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
   return t * t * (3 - 2 * t)
 }
+
+export const rooms = [
+  { name: '산타 작업실', x: 45, z: -40, color: '#a22f33', sub: 'Santa Workshop' },
+  { name: '추억 아카이브', x: -44, z: 40, color: '#38508c', sub: 'Memory Archive' },
+  { name: '편지의 집', x: -44, z: 65, color: '#23694f', sub: 'Letter House' },
+]
 
 // Flat plaza + lake, gentle undulation in the village, rolling hills in the forest.
 export function height(x: number, z: number) {
@@ -28,7 +58,12 @@ export function height(x: number, z: number) {
   const lakeFlat = sstep(LAKE.r + 2, LAKE.r + 26, Math.hypot(x - LAKE.x, z - LAKE.z))
   // building pads: hall and station sit on level ground
   const pads = sstep(30, 46, Math.hypot(x - HALL.x, z - HALL.z)) * sstep(48, 72, Math.hypot(x - RAIL.cx, (z - RAIL.cz) * 1.3))
-  return (village + hills) * lakeFlat * pads
+  let y = (village + hills) * lakeFlat * pads
+  for (const room of rooms) y *= sstep(7, 13, Math.hypot(x - room.x, z - room.z))
+  y *= sstep(35, 53, Math.hypot(x - festival.x, z - festival.z) * 0.85)
+  if(z>125) y *= 1 - sstep(125,163,z)*(1-sstep(86,110,Math.abs(x-district.x)))
+  const hill = sstep(5, 32, Math.hypot(x - 40, z + 138))
+  return y * hill + 16 * (1 - hill)
 }
 
 let seed = 52
@@ -44,12 +79,13 @@ const WALLS = ['#f0e4d0', '#e6d2b4', '#d9c0a0', '#eadfd0', '#dcc7ae']
 
 // ---- roads: Catmull-Rom splines, sampled to polylines ----
 export type Road = { w: number; pts: [number, number][]; cum: number[] }
+export const ROAD_SUBDIVISIONS = 14
 const mkRoad = (w: number, ctrl: [number, number][]): Road => {
   const c = [ctrl[0], ...ctrl, ctrl[ctrl.length - 1]]
   const pts: [number, number][] = []
   for (let i = 1; i < c.length - 2; i++)
-    for (let k = 0; k < 14; k++) {
-      const t = k / 14, t2 = t * t, t3 = t2 * t
+    for (let k = 0; k < ROAD_SUBDIVISIONS; k++) {
+      const t = k / ROAD_SUBDIVISIONS, t2 = t * t, t3 = t2 * t
       const f = (j: 0 | 1) =>
         0.5 * (2 * c[i][j] + (-c[i - 1][j] + c[i + 1][j]) * t + (2 * c[i - 1][j] - 5 * c[i][j] + 4 * c[i + 1][j] - c[i + 2][j]) * t2 + (-c[i - 1][j] + 3 * c[i][j] - 3 * c[i + 1][j] + c[i + 2][j]) * t3)
       pts.push([f(0), f(1)])
@@ -67,6 +103,12 @@ export const ROADS = {
   hall: mkRoad(9, [[19, 19], [28, 28], [41, 41]]),
   station: mkRoad(7, [[-19, -19], [-30, -30], [-45, -34], [-62, -35.5]]),
   lake: mkRoad(4, [[96, -9], [88, -24], [88, -40], [90.5, -50.5]]),
+  festival: mkRoad(7, [[4, 70], [36, 70], [70, 72], [82, 72], [108, 72]]),
+  school: mkRoad(7, [[-5, 119], [39, 119], [64, 118], [74, 105], [82, 91]]),
+  circuit: mkRoad(8, raceCourse),
+  outer: mkRoad(7, [[-176, -16], [-175, -58], [-139, -109], [-92, -153], [-22, -178], [44, -174], [95, -144],
+    [137, -111], [153, -63], [157, -23], [166, 25], [161, 75], [128, 118], [100, 151],
+    [55, 169], [10, 176], [-45, 167], [-100, 147], [-147, 108], [-170, 65], [-176, -16]]),
 }
 const roadList = Object.values(ROADS)
 
@@ -206,11 +248,11 @@ for (let d = 18, k = 0; d < 125; d += 16, k++)
     add('cookie', { x: q2.x, z: q2.z, yaw: p.yaw, s: 1.8 }); circ(q2.x, q2.z, 0.7, 1.5)
   }
 for (let d = 26; d <= 126; d += 20) {
-  const p = beside(M, d, (M.w / 2 + 1.3) * ((d / 20) % 2 < 1 ? 1 : -1))
+  const p = beside(M, d === 66 ? 60 : d, (M.w / 2 + 1.3) * ((d / 20) % 2 < 1 ? 1 : -1))
   add('streetlamp', { x: p.x, z: p.z, s: 1.7 })
   circ(p.x, p.z, 0.35, 4)
 }
-for (const d of [14, 66, 118]) {
+for (const d of [14, 62, 118]) {
   const g = at(M, d), yaw = Math.atan2(g.tx, g.tz)
   add('garland-arch', { x: g.x, z: g.z, yaw, s: 4 })
   for (const side of [-1, 1]) {
@@ -325,14 +367,14 @@ for (let i = 0; i < 8; i++) {
 }
 /** Light strings sagging across a road between lamp-height posts. */
 export const festoon: Item[] = []
-const colors = ['#ffb347', '#ffe08a', '#ff5a4a', '#7be08f', '#ffd9a0']
+const colors = ['#ffb347', '#ffe08a', '#ff7655', '#ffeaba', '#ffd9a0']
 const strings = (r: Road, from: number, to: number, step: number) => {
   for (let d = from, n = 0; d <= to; d += step, n++) {
-    if ([14, 66, 118, 40, 92, 80].some((a) => Math.abs(a - d) < 3)) continue
+    if ([14, 62, 118, 40, 92, 80].some((a) => Math.abs(a - d) < 3)) continue
     const a = beside(r, d, -(r.w / 2 + 1.3)), b = beside(r, d, r.w / 2 + 1.3)
     for (let k = 0; k <= 10; k++) {
       const t = k / 10, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t
-      festoon.push({ x, z, y: height(x, z) + 3.6 - 0.9 * 4 * t * (1 - t), color: colors[(n + k) % 5] })
+      festoon.push({ x, z, y: height(x, z) + 5.9 - 1.22 * 4 * t * (1 - t), color: colors[(n + k) % 5] })
     }
   }
 }
@@ -382,6 +424,13 @@ for (const s of [-1, 1]) {
 
 // ---- station + wishing tree ----
 export const TRAIN = { speed: 6, units: [{ d: 0, len: 7.4 }, { d: -7.3, len: 6.2 }, { d: -14.1, len: 6.2 }, { d: -20.9, len: 6.2 }] }
+export const TRAIN_STOP = 27.3
+export const TRAIN_DWELL = 3
+export const TRAIN_PERIOD = RAIL_LEN / TRAIN.speed + TRAIN_DWELL
+export function trainDistance(seconds: number) {
+  const phase = seconds % TRAIN_PERIOD
+  return (TRAIN_STOP + Math.max(0, phase - TRAIN_DWELL) * TRAIN.speed) % RAIL_LEN
+}
 box(STATION.x - 8.75, STATION.z, 5.25, 3.5, 0, 6) // two wings, a 7 m passage between them
 box(STATION.x + 8.75, STATION.z, 5.25, 3.5, 0, 6)
 for (const x of [-72, -52]) { add('bench', { x, z: -48.3, yaw: Math.PI, s: 1.6 }); box(x, -48.3, 0.615 * 1.6, 0.245 * 1.6, Math.PI, 1.5) }
@@ -389,9 +438,12 @@ for (const x of [-79, -45]) { add('streetlamp', { x, z: -48.4, s: 1.7 }); circ(x
 for (const x of [-70, -54]) { add('tree-gifts', { x, z: -33, s: 1.4 }); circ(x, -33, 1.3, 4) }
 for (const x of [-77, -47]) add('gift-tall', { x, z: -47.3, s: 1.3, color: '#ffffff' })
 
-export const ORNAMENTS = Array.from({ length: 26 }, (_, i) => {
-  const t = 0.12 + (0.72 * i) / 25, a = i * 2.399963, k = TREE_S / 7, r = ((1 - t) * 5.4 + 0.5) * k + 0.3
-  return { id: `tree-slot-${String(i + 1).padStart(2, '0')}`, x: Math.sin(a) * r, y: (1.2 + t * 13.5) * k, z: Math.cos(a) * r }
+export function canopy(y:number) {
+  return y < 11.7 ? 7.42 - (y - 2.55) * .35 : .18 + 4.04 * (18.4 - y) / 6.7
+}
+export const ORNAMENTS = Array.from({ length: CAPACITY }, (_, i) => {
+  const t = 0.12 + (0.72 * i) / (CAPACITY-1), a = i * 2.399963, y = 2.65 + t * 15.4, r = canopy(y) + .48
+  return { id: `tree-slot-${String(i + 1).padStart(2, '0')}`, x: Math.sin(a) * r, y, z: Math.cos(a) * r }
 })
 export const LETTER_DESKS = Array.from({ length: 8 }, (_, i) => {
   const deg = 22.5 + i * 45, d = polar(14.6, deg)
@@ -425,8 +477,8 @@ export const SIGNS: SignDef[] = []
     const p = beside(r, 14, side * (r.w / 2 + 2.8))
     sign(id, text, sub, p, faceCenter(p.x, p.z), color)
   }
-  junction('sign-market', ROADS.market, '크리스마스 마켓', 'Christmas Market', '#c0392b', -1)
-  junction('sign-west', ROADS.west, '주택가', 'Cottages', '#9a7448', 1)
+  junction('sign-market', ROADS.market, '크리스마스 마켓', 'Bryant Park', '#c0392b', -1)
+  junction('sign-west', ROADS.west, '브루클린 눈꽃 마을', 'Brooklyn Heights', '#9a7448', 1)
   junction('sign-east', ROADS.east, '얼음 호수 · 모닥불', 'Frozen Lake', '#2f7a8a', -1)
   junction('sign-south', ROADS.south, '남쪽 숲길', 'Forest Trail', '#3a6b4a', 1)
   junction('sign-hall', ROADS.hall, '은하수반 어워즈 홀', 'Galaxy Awards', '#4b5bd6', 1)
@@ -446,12 +498,17 @@ for (let n = 0; n < 9000 && trees.length < 760; n++) {
   const r = Math.sqrt(40 * 40 + rnd() * (WORLD_R * WORLD_R - 40 * 40))
   const x = Math.sin(a) * r, z = Math.cos(a) * r
   if (rnd() > 0.06 + 0.94 * sstep(85, 150, r)) continue
-  if (onRoad(x, z, 4.5) || nearLake(x, z, 6) || v4Clear(x, z)) continue
+  if (onRoad(x, z, 4.5) || nearLake(x, z, 6) || v4Clear(x, z) ||
+      rooms.some(room => Math.hypot(room.x - x, room.z - z) < 9) ||
+      Math.hypot(x - festival.x, z - festival.z) < 50 ||
+      Math.hypot(x - timesSquare.x, z - timesSquare.z) < 25 ||
+      Math.hypot(x - school.x, z - school.z) < 24) continue
   if (colliders.some((c) => Math.hypot(c.x - x, c.z - z) < (c.hx ? 11 : 3))) continue
   if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 5)) continue
   trees.push({ x, z, s: 2.4 + rnd() * 1.8 })
 }
 for (const t of trees) {
+  if(t.z>163 && Math.abs(t.x-district.x)<87) { rnd(); continue }
   // 'tree-star' is a shadow caster (32 meshes): keep it to the one plaza tree.
   add('tree-plain', { x: t.x, z: t.z, y: height(t.x, t.z) - 0.1, yaw: rnd() * 6.28, s: t.s })
   circ(t.x, t.z, 0.3 * t.s, 12)
@@ -459,10 +516,10 @@ for (const t of trees) {
 
 // Christmas tree string lights (spiral around the giant tree)
 export const treeBulbs: Item[] = Array.from({ length: 260 }, (_, i) => {
-  const t = i / 260, k = TREE_S / 7
+  const t = i / 260, y = 2.7 + t * 15.2
   const a = t * Math.PI * 2 * 9
-  const r = ((1 - t) * 5.4 + 0.5) * k
-  return { x: Math.sin(a) * r, y: (1.2 + t * 13.5) * k, z: Math.cos(a) * r, color: ['#ffb347', '#ffe08a', '#ff5a4a', '#7be08f', '#ffd9a0'][i % 5] }
+  const r = canopy(y) + .3
+  return { x: Math.sin(a) * r, y, z: Math.cos(a) * r, color: ['#ffb347', '#ffe08a', '#ff5a4a', '#7be08f', '#ffd9a0'][i % 5] }
 })
 
 // Chimney smoke sources (chimney top measured on cottage.glb: local x .62, y 2.72, z -.32)
@@ -511,7 +568,9 @@ function cellOf(x: number, z: number) {
       for (let i = Math.floor((c.x - e) / CELL); i <= Math.floor((c.x + e) / CELL); i++)
         for (let j = Math.floor((c.z - e) / CELL); j <= Math.floor((c.z + e) / CELL); j++) {
           const k = key(i, j)
-          grid.get(k)?.push(c) ?? grid.set(k, [c])
+          const bucket = grid.get(k)
+          if (bucket) bucket.push(c)
+          else grid.set(k, [c])
         }
     }
   }
@@ -526,7 +585,8 @@ export function resolve(x: number, z: number, y: number): [number, number] {
       const dx = x - c.x, dz = z - c.z, rr = c.r + PR
       const d2 = dx * dx + dz * dz
       if (d2 < rr * rr) {
-        const d = Math.sqrt(d2) || 0.001
+        if (!d2) { x += rr; continue }
+        const d = Math.sqrt(d2)
         x = c.x + (dx / d) * rr
         z = c.z + (dz / d) * rr
       }
@@ -548,21 +608,23 @@ export function resolve(x: number, z: number, y: number): [number, number] {
 }
 /** True if the 3D point is inside any collider volume (used by the camera). */
 export function blocked(x: number, z: number, y: number) {
+  if (y > 3.78 && rooms.some(r=>Math.abs(x-r.x)<5.1 && Math.abs(z-r.z)<4.1)) return true
+  if (y > 3 && Math.abs(x-STATION.x)<3.5 && Math.abs(z-STATION.z)<3.6) return true
   const [rx, rz] = resolve(x, z, y)
-  return Math.abs(rx - x) + Math.abs(rz - z) > 0.4
+  return Math.abs(rx - x) + Math.abs(rz - z) > 0.08
 }
 
 let spawns: { x: number; z: number; yaw: number }[] | null = null
-/** 26 plaza spawn slots (lazy, deterministic): clear of colliders and decor, >= 2.8 m apart, not on a letter desk. Slot 0 is the original start (0, 22). */
+/** Plaza spawn slots (lazy, deterministic): clear of colliders and decor, >= 2 m apart, not on a letter desk. Slot 0 is the original start (0, 22). */
 export function getSpawns() {
   if (spawns) return spawns
   const out: { x: number; z: number; yaw: number }[] = []
   const decor = ['lantern', 'gift-square', 'gift-tall', 'gift-round', 'reindeer'].flatMap((k) => W[k] ?? [])
   const stands = INTERACTIONS.LetterWritingInteraction
-  for (let i = -1; i < 6000 && out.length < 26; i++) {
-    const a = i * 2.399963, r = i < 0 ? 22 : 16 + ((i * 0.6180339) % 1) * 10
+  for (let i = -1; i < 6000 && out.length < CAPACITY; i++) {
+    const a = i * 2.399963, r = i < 0 ? 22 : (i < 3000 ? 16 : 10) + ((i * 0.6180339) % 1) * (i < 3000 ? 10 : 17)
     const x = i < 0 ? 0 : Math.sin(a) * r, z = i < 0 ? 22 : Math.cos(a) * r
-    let ok = decor.every((d) => Math.hypot(d.x - x, d.z - z) > 1.8) && stands.every((d) => Math.hypot(d.x - x, d.z - z) > 2.6) && out.every((o) => Math.hypot(o.x - x, o.z - z) >= 2.8)
+    let ok = decor.every((d) => Math.hypot(d.x - x, d.z - z) > 1.8) && stands.every((d) => Math.hypot(d.x - x, d.z - z) > 2.6) && out.every((o) => Math.hypot(o.x - x, o.z - z) >= (i < 3000 ? 2.8 : 2))
     for (let k = 0; ok && k < 8; k++) {
       const [rx, rz] = resolve(x + Math.sin(k * 0.785) * 0.9, z + Math.cos(k * 0.785) * 0.9, 0)
       ok = Math.hypot(rx - x - Math.sin(k * 0.785) * 0.9, rz - z - Math.cos(k * 0.785) * 0.9) < 1e-6
@@ -570,4 +632,197 @@ export function getSpawns() {
     if (ok) out.push({ x, z, yaw: faceCenter(x, z) })
   }
   return (spawns = out)
+}
+
+export const places = [
+  { name: '미드타운 광장', x: 0, z: 22, action: '소원 트리' },
+  { name: '브루클린 눈꽃 마을', x: -60, z: -9, action: '종 울리기' },
+  { name: '사탕 숲', x: 14, z: -100, action: '사탕 찾기' },
+  { name: '얼음 호수', x: LAKE.x, z: LAKE.z, action: '기념 촬영' },
+  { name: '오로라 언덕', x: 40, z: -138, action: '기념 촬영' },
+  { name: '익스프레스 역', x: STATION.x, z: -48, action: '열차 탑승' },
+  { name: '브라이언트 크리스마스 마켓', x: 7, z: 60, action: '쿠키 나누기' },
+  { name: '어워즈 홀', ...hallAt(0, 6), action: '어워즈 투표' },
+  ...rooms.map((r, i) => ({ ...r, z: r.z + 2, action: ['선물 포장', '타임캡슐', '편지 읽기'][i] })),
+  { name:'윈터 빌리지 대로', x: district.x, z: 175, action:'기념 촬영' },
+  { name:'뉴욕 아이스링크', x: rink.x, z: rink.z, action:'기념 촬영' },
+  { name: '갤럭시 페스티벌', ...festival, action: '축제 활동' },
+  { name: '차량 대여소', ...garage, action: '차량 선택' },
+  { name: '은하수반 학교', ...school, action: '교실 모임' },
+  { name: '록펠러 플라자', ...rockefeller, action: '시상식' },
+  { name: '타임스 스퀘어', ...timesSquare, action: '기념 촬영' },
+  { name: '눈싸움 관람석', ...viewingArea, action: '경기 관전' },
+]
+// Reserve nearby walkable landing points, keeping the first arrival on the landmark.
+export function arrival(index: number, occupied: Pose[]) {
+  const target = places[index]
+  const room = rooms[index - 8]
+  for (let ring = 0; ring <= 8; ring++) {
+    const count = Math.max(1, ring * 6)
+    for (let i = 0; i < count; i++) {
+      const angle = (i + ring * .5) * Math.PI * 2 / count
+      const radius = ring * (index===11 ? 2.15 : index===12 ? 2.6 : .955)
+      const x = target.x + Math.sin(angle) * radius, z = target.z + Math.cos(angle) * radius
+      if (room && (Math.abs(x-room.x)>4.3 || Math.abs(z-room.z)>3.3)) continue
+      if (occupied.some(p=>Math.hypot(p.x-x,p.z-z)<.94)) continue
+      const [rx,rz] = resolve(x,z,height(x,z))
+      if (rx===x && rz===z) return {x,z}
+    }
+  }
+  return target
+}
+export function nearest(x: number, z: number) {
+  let distance = Infinity, index = 0
+  places.forEach((p, i) => {
+    const d = Math.hypot(p.x - x, p.z - z)
+    if (d < distance) { index = i; distance = d }
+  })
+  if (z>=district.start && Math.abs(x-district.x)<=district.halfWidth)
+    return {index: onIce(x,z)?12:11,distance:0}
+  return { index, distance }
+}
+for (const r of rooms) {
+  for (const side of [-1, 1]) {
+    box(r.x + side * 5, r.z, .16, 4, 0, 6)
+    box(r.x + side * 3.4, r.z + 4, 1.76, .16, 0, 6)
+    add('lantern', { x: r.x + side * 2, z: r.z + 4.6, s: 1.5 })
+  }
+  box(r.x, r.z - 4, 5, .16, 0, 6)
+  box(r.x, r.z - 2, 3, .7, 0, 1.4)
+}
+export const sweets = [[14,-102],[10,-97],[17,-96],[18,-104],[10,-104]]
+for (let i = 0; i < 14; i++) {
+  const a = i * Math.PI / 7, x = 14 + Math.sin(a)*8, z = -100 + Math.cos(a)*8
+  add('candy-cane', { x,z,s:3,yaw:a+Math.PI })
+  circ(x,z,.3,4)
+  if (i%2) { add('tree-gifts',{x:x+Math.sin(a)*2,z:z+Math.cos(a)*2,s:1.5}) }
+}
+// Fill gaps between the original roads and buildings without changing the seeded forest.
+export const blocks = [
+  [12,-44,0], [29,-52,0], [-21,-43,0], [27,-27,0], [40,-23,0], [53,-27,0],
+  [-65,-22,0], [-78,-24,0], [-44,12,2], [-57,21,2], [-31,23,2],
+  [-19,41,1], [-19,54,1], [-19,67,1], [-26,80,1], [23,44,3], [24,57,3],
+  [18,93,3], [18,106,3], [46,19,2], [59,19,2],
+].map(([x,z,q],i)=>{
+  const yaw = q*Math.PI/2, h = 15 + (i*7%5)*1.3
+  box(x,z,6,4.5,yaw,h+.5)
+  return {x,z,y:height(x,z),yaw,h}
+})
+
+export const cabs = [[-67,-13,1.8], [32,-17,Math.PI/2], [-10,50,-.16], [14,88,Math.PI]].map(([x,z,yaw])=>{
+  box(x,z,1.08,2.45,yaw,2.3)
+  return {x,z,y:height(x,z),yaw}
+})
+
+for (const [x,z] of [[11,16],[-11,18],[19,4],[-19,4],[20,-5],[-20,-5],[-12,-18],[7,-18]]) {
+  const yaw = Math.atan2(-x,20-z), s = 1.85
+  add('stall',{x,z,yaw,s})
+  box(x,z,1.16*s,.825*s,yaw,5.1)
+  stallSigns.push({x,z,yaw,s,color:SIGN_COLORS[stallSigns.length%5]})
+}
+
+export const streets = [[-33,-10,Math.PI/2,'BROOKLYN HTS'],[9,33,Math.PI,'W 42 ST'],[-8,52,Math.PI/2,'6 AV'],[18,55,-Math.PI/2,'5 AV'],[-41,-11,Math.PI/2,'HENRY ST']] as const
+for (const [x,z] of streets) circ(x,z,.09,4)
+for (let i=0;i<festoon.length;i+=11) {
+  for (const p of [festoon[i],festoon[i+10]]) circ(p.x,p.z,.08,6)
+}
+
+// Broad central walk, two parallel shopping streets and four open rink entrances.
+export const kiosks = stallSigns.length
+export const gateZ = 187
+export const marketPines: {x:number;z:number}[]=[]
+for (const side of [-1,1]) {
+  const yaw = -side*Math.PI/2
+  const east = (offset:number)=> district.x+offset*side
+  for (const [offset, rows] of [
+    [14,[182,191,200]],
+    [35,[211,221,231,241,251,261]],
+    [60,[185,198,211,224,237,250,263,276]],
+  ] as const) for (const z of rows){
+    const x=east(offset)
+    stallSigns.push({x,z,yaw,s:2,color:SIGN_COLORS[stallSigns.length%5]})
+    box(x,z,3.18,2.03,yaw,5)
+  }
+  for (let i=0;i<9;i++) {
+    const x=east(76),z=182+i*12.6,h=16+(i*7%5)*2
+    blocks.push({x,y:0,z,yaw,h})
+    box(x,z,6,4.5,yaw,h+.5)
+  }
+  for (let i=0;i<5;i++){
+    const x=east(13+i*12.6)
+    for(const [z,ry] of [[290,Math.PI],[172,0]]){
+      if(z===172 && i<2) continue
+      blocks.push({x,z,y:0,yaw:ry,h:16+3*(i%3)})
+      box(x,z,6,4.5,ry,17+3*(i%3))
+    }
+  }
+  box(east(10),gateZ,.48,.6,0,10)
+  for(const z of [218,252])box(east(19.15),z,.14,7,0,1.25)
+  for(const z of [185,210,235,260,280]){
+    const x=east(40)
+    marketPines.push({x,z})
+    circ(x,z,1.75,8)
+    add('bench',{x:east(42.6),z,yaw:-yaw,s:2})
+    box(east(42.6),z,1.26,.52,yaw,1.4)
+  }
+  for(const z of [210,221,232,243,254,265]){
+    const x=east(31)
+    add('streetlamp',{x,z,s:2.25})
+    circ(x,z,.35,5)
+    halos.push([x,4.2,z])
+  }
+  for(const z of [194,242]) {
+    const x=east(66)
+    cabs.push({x,z,y:0,yaw:side>0?0:Math.PI})
+    box(x,z,1.08,2.45,0,2.3)
+  }
+}
+export const villageTree = {x:district.x,z:278}
+add('tree-star',{...villageTree,s:TREE_S})
+circ(villageTree.x,villageTree.z,6.8,22)
+
+export const stage = { x: 94, z: 123, width: 20, depth: 6 }
+export const cityBuildings = [
+  { x: 140, z: 35, w: 18, d: 12, h: 5, c: '#706372', label: 'GALAXY CLASS SCHOOL' },
+  { x: 26, z: 133, w: 13, d: 11, h: 26, c: '#65687a', label: 'THE WINTER TIMES' },
+  { x: 42, z: 140, w: 12, d: 12, h: 37, c: '#50566f', label: 'TIMES SQUARE' },
+  { x: 58, z: 137, w: 10, d: 13, h: 30, c: '#756974', label: 'NEW YORK · 2026' },
+  { x: 28, z: 107, w: 13, d: 9, h: 19, c: '#675c5f', label: '' },
+  { x: 53, z: 105, w: 10, d: 11, h: 24, c: '#626c7a', label: '' },
+]
+for (const b of cityBuildings) {
+  if (b.x !== school.x) box(b.x, b.z, b.w / 2, b.d / 2, 0, b.h + 1)
+  else {
+    box(b.x, b.z - 6, 9, 0.18, 0, 6)
+    for (const s of [-1, 1]) {
+      box(b.x + s * 9, b.z, 0.18, 6, 0, 6)
+      box(b.x + s * 5.5, b.z + 6, 3.5, 0.18, 0, 6)
+    }
+  }
+}
+box(stage.x, stage.z + 3, 10, 0.3, 0, 8)
+add('tree-star', { x: 87, z: 134, s: TREE_S })
+circ(87, 134, 5.4, 23)
+
+export const treats = [
+  ['HOT COCOA','핫초코'], ['NY PRETZELS','프레첼'], ['GINGERBREAD','진저브레드'],
+  ['APPLE CIDER','애플 사이다'], ['CANDY CANES','사탕 지팡이'], ['MAPLE COOKIES','메이플 쿠키'],
+]
+const goods = [['WINTER KNITS','손뜨개 장갑'],['FRESH PRETZELS','프레첼'],['GLASS & GOLD','유리 장식'],['HOT CHOCOLATE','핫초코']]
+export const offering=(i:number)=>i<kiosks?treats[i%treats.length]:goods[(i-kiosks)%goods.length]
+export function counterAt(x:number,z:number) {
+  return stallSigns.findIndex(s=>Math.hypot(x-s.x-Math.sin(s.yaw)*s.s,z-s.z-Math.cos(s.yaw)*s.s)<3.2)
+}
+
+// The first three IDs are used by existing SQLite ballots.
+export const awards = ['분위기 메이커', '리액션왕', '숨은 MVP', '개그왕', '친절왕', '팀플레이어', '패션왕', '베스트 메이트']
+export const ornaments = ['🔔','⭐','🎁','❤️','❄️']
+export const actions=['idle','walk','run','jump','fall','wave','celebrate','ride','wait','drive','dance','danceSpin'] as const
+export type Pose = { id:number; x:number; y:number; z:number; yaw:number; state:typeof actions[number] }
+export type Records = {
+  people: {id:number; name:string}[]
+  memories: {id:number; title:string; story:string}[]
+  letters: {id:number; icon:number; message:string}[]
+  ranks: {category:number; candidate:number}[]
+  voted:number[]
 }

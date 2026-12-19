@@ -1,24 +1,26 @@
 'use client'
+import { useStaticRange } from './Instanced'
+import { input } from './input'
 import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import {
-  HALL, HALL_BOOTHS, HALL_INFO, HALL_STAGE, HALL_WALLS, INTERACTIONS, LETTER_DESKS, ORNAMENTS, RAIL, RAIL_LEN, SIGNS, STATION, TRAIN,
-  height, railAt, stallSigns, tables, trainPose, updateTrain, type SignDef,
+  rooms, awards, sweets, type Records, HALL, HALL_BOOTHS, HALL_INFO, HALL_STAGE, HALL_WALLS, INTERACTIONS, LETTER_DESKS, ORNAMENTS, RAIL_LEN, SIGNS, STATION, TRAIN,
+  height, railAt, tables, trainPose, updateTrain, TRAIN_STOP, type SignDef,
 } from './world'
 
-type V3 = [number, number, number]
-type P = { p: V3; ry?: number; rx?: number; s?: V3 | number; c?: string }
+export type V3 = [number, number, number]
+export type P = { p: V3; ry?: number; rx?: number; rz?: number; s?: V3 | number; c?: string }
 
 /** One InstancedMesh from a list of placements; geometry/material come in as children. */
-function Inst({ items, children, cast = false }: { items: P[]; children: React.ReactNode; cast?: boolean }) {
+export function Inst({ items, children, cast = false, distance }: { distance?: number; items: P[]; children: React.ReactNode; cast?: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null!)
   useLayoutEffect(() => {
     const o = new THREE.Object3D(), c = new THREE.Color()
     o.rotation.order = 'YXZ'
     items.forEach((it, i) => {
       o.position.set(...it.p)
-      o.rotation.set(it.rx ?? 0, it.ry ?? 0, 0)
+      o.rotation.set(it.rx ?? 0, it.ry ?? 0, it.rz ?? 0)
       if (Array.isArray(it.s)) o.scale.set(...it.s)
       else o.scale.setScalar(it.s ?? 1)
       o.updateMatrix()
@@ -29,6 +31,7 @@ function Inst({ items, children, cast = false }: { items: P[]; children: React.R
     if (ref.current.instanceColor) ref.current.instanceColor.needsUpdate = true
     ref.current.computeBoundingSphere()
   }, [items])
+  useStaticRange(ref, items, distance)
   return <instancedMesh ref={ref} args={[undefined, undefined, items.length]} castShadow={cast} receiveShadow>{children}</instancedMesh>
 }
 const box = <boxGeometry />
@@ -42,8 +45,8 @@ const B = ({ p, s, c, e, ei = 1, cast = false, ry = 0, rx = 0, rz = 0, r = 0.85,
 
 // ---------- signs (canvas text, no font downloads) ----------
 const texCache = new Map<string, THREE.CanvasTexture>()
-function label(d: Pick<SignDef, 'text' | 'sub' | 'color' | 'w' | 'h'>) {
-  const key = JSON.stringify(d)
+export function label(d: Pick<SignDef, 'text' | 'sub' | 'color' | 'w' | 'h'>) {
+  const key = JSON.stringify([d.text,d.sub,d.color,d.w,d.h])
   const hit = texCache.get(key)
   if (hit) return hit
   const W = 512, H = Math.round((512 * d.h) / d.w), cv = document.createElement('canvas')
@@ -161,11 +164,17 @@ function Car({ i }: { i: number }) {
   return (
     <group>
       <B p={[0, 0.85, 0]} s={[2.3, 0.3, 6.1]} c="#17171b" cast />
-      <B p={[0, 2.15, 0]} s={[2.5, 2.3, 5.8]} c={CAR_COLORS[i % 3]} cast />
+      <B p={[0, 1.21, 0]} s={[2.5, 0.42, 5.8]} c={CAR_COLORS[i % 3]} cast />
       <B p={[0, 1.35, 0]} s={[2.54, 0.12, 5.9]} c="#c9a24a" m={0.5} r={0.4} />
       <B p={[0, 3.4, 0]} s={[2.8, 0.2, 6.3]} c="#f1f5ff" cast />
       <B p={[0, 3.25, 0]} s={[2.6, 0.12, 6.1]} c="#3a2a22" />
-      {[-2, -0.7, 0.7, 2].map((z) => <B key={z} p={[0, 2.5, z]} s={[2.54, 0.75, 0.75]} c="#2a1a12" e="#ffcf7a" ei={1.4} />)}
+      {[-1.24, 1.24].map(x => <group key={x}>
+        <B p={[x, 1.73, 0]} s={[0.13, 0.62, 5.8]} c={CAR_COLORS[i % 3]} />
+        {[-2.8, -1.4, 0, 1.4, 2.8].map(z => <B key={z} p={[x, 2.64, z]} s={[0.14, 1.4, 0.13]} c={CAR_COLORS[i % 3]} />)}
+        <mesh position={[x, 2.55, 0]} scale={[0.025, 1.16, 5.55]}>
+          {box}<meshStandardMaterial color="#f6cf8d" transparent opacity={0.19} depthWrite={false} />
+        </mesh>
+      </group>)}
       {[-1.9, 1.9].map((z) => <mesh key={z} position={[0, 0.5, z]} rotation-z={Math.PI / 2} scale={[0.45, 2.5, 0.45]}>{WHEEL}<Std c="#2a2a30" r={0.5} m={0.3} /></mesh>)}
       <mesh position={[0, 2.4, 3.0]}><torusGeometry args={[0.5, 0.13, 8, 18]} /><Std c="#2f7d4a" /></mesh>
       <mesh position={[0, 2.4, -3.0]}><torusGeometry args={[0.5, 0.13, 8, 18]} /><Std c="#2f7d4a" /></mesh>
@@ -175,8 +184,10 @@ function Car({ i }: { i: number }) {
 }
 function Train() {
   const units = useRef<THREE.Group[]>([])
-  useFrame(({ clock }) => {
-    updateTrain(clock.elapsedTime * TRAIN.speed + 30)
+  useFrame(() => {
+    const t = input.train
+    const towardStop = ((TRAIN_STOP - t) + RAIL_LEN) % RAIL_LEN
+    updateTrain(t + Math.min(towardStop, Math.max(0, Math.min(.18,(performance.now()-input.trainTime)/1000))*TRAIN.speed))
     for (let i = 0; i < units.current.length; i++) {
       const g = units.current[i], p = trainPose[i]
       g.position.set(p.x, 0.2, p.z); g.rotation.y = p.yaw
@@ -230,7 +241,7 @@ const star = (() => {
   for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2, r = i % 2 ? 0.45 : 1; s[i ? 'lineTo' : 'moveTo'](Math.sin(a) * r, Math.cos(a) * r) }
   return new THREE.ShapeGeometry(s)
 })()
-function Hall() {
+function Hall({records}:{records:Records}) {
   const { hw, hd } = HALL, WT = 0.3, wall = 5, a = (28 * Math.PI) / 180, tn = Math.tan(a)
   const ridge = wall + (hw + WT) * tn + 0.2, run = hw + WT + 0.8, L = run / Math.cos(a)
   const gable = useMemo(() => {
@@ -288,13 +299,13 @@ function Hall() {
       <B p={[(HALL_STAGE.u0 + HALL_STAGE.u1) / 2, 0.5, (HALL_STAGE.v0 + HALL_STAGE.v1) / 2]} s={[HALL_STAGE.u1 - HALL_STAGE.u0, 1, HALL_STAGE.v1 - HALL_STAGE.v0]} c="#6b4a2e" cast />
       <B p={[-3, 2.8, -hd + 0.45]} s={[11, 4.2, 0.2]} c="#7d1f2b" />
       <B p={[-3, 1.55, -11.6]} s={[0.9, 1.1, 0.7]} c="#4a3326" />
-      <Sign s={{ text: '은하수반 어워즈', sub: 'Galaxy Awards Night', x: -3, z: -hd + 0.6, yaw: 0, w: 8, h: 1.0, color: '#4b5bd6' }} y={4.1} />
+      <Sign s={{ text: '은하수반 어워즈', sub: awards.map((_,i)=>records.people.find(p=>p.id===records.ranks.find(v=>v.category===i)?.candidate)?.name||'집계 중').join(' · '), x: -3, z: -hd + 0.6, yaw: 0, w: 8, h: 1.0, color: '#4b5bd6' }} y={4.1} />
       {HALL_BOOTHS.map((b) => (
         <group key={b.id}>
           <B p={[b.u, 0.55, b.v]} s={[1.2, 1.1, 1.8]} c="#5a3d28" cast />
           <B p={[b.u, 1.13, b.v]} s={[1.3, 0.08, 1.9]} c="#c9a24a" m={0.5} r={0.4} />
           <B p={[b.u - b.side * 0.1, 1.4, b.v]} s={[0.4, 0.45, 0.5]} c="#7d1f2b" />
-          <Sign s={{ text: `부문 ${b.id.slice(-2)}`, sub: 'Vote', x: b.side * (hw - 0.3 - 0.08), z: b.v, yaw: b.side < 0 ? Math.PI / 2 : -Math.PI / 2, w: 1.9, h: 0.6, color: '#4b5bd6' }} y={2.5} />
+          <Sign s={{ text: awards[(Number(b.id.slice(-2))-1)%3], sub: 'Vote', x: b.side * (hw - 0.3 - 0.08), z: b.v, yaw: b.side < 0 ? Math.PI / 2 : -Math.PI / 2, w: 1.9, h: 0.6, color: '#4b5bd6' }} y={2.5} />
         </group>
       ))}
       <mesh position={[HALL_INFO.u, 0.55, HALL_INFO.v]}><cylinderGeometry args={[1.4, 1.5, 1.1, 24]} /><Std c="#5a3d28" /></mesh>
@@ -357,29 +368,76 @@ function Cafe() {
     </>
   )
 }
-function StallSigns() {
-  const items = useMemo<P[]>(() => stallSigns.map((s) => ({ p: [s.x, height(s.x, s.z) + 2.76 * s.s + 0.45, s.z], ry: s.yaw, s: [1.9 * s.s * 0.6, 0.6, 0.12], c: s.color })), [])
-  return <Inst items={items} cast>{box}<Std /></Inst>
-}
 const MARK = { ChristmasTreeInteraction: '#ffd98a', LetterWritingInteraction: '#ffb347', AwardsHallInteraction: '#9fb4ff', TrainStationInteraction: '#7be08f' }
 function Markers() {
   const items = useMemo<P[]>(() => Object.entries(INTERACTIONS).flatMap(([k, list]) => list.map((i) => ({ p: [i.x, height(i.x, i.z) + 0.12, i.z] as V3, rx: -Math.PI / 2, s: k === 'ChristmasTreeInteraction' ? 2.4 : 1, c: MARK[k as keyof typeof MARK] }))), [])
   return <Inst items={items}><ringGeometry args={[0.8, 1, 32]} /><meshBasicMaterial transparent opacity={0.55} toneMapped={false} depthWrite={false} polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} /></Inst>
 }
 
-export function Landmarks() {
+export function Landmarks({records,open,found}:{records:Records;found:number[];open:(id:number)=>void}) {
   return (
     <>
       <Rails />
       <Station />
-      <Hall />
+      <Hall records={records} />
       <Train />
       <Ornaments />
+      <Exhibits found={found} records={records} open={open}/>
+      {records.letters.map(l=>{
+        const o=ORNAMENTS[l.id-1]
+        return <mesh key={l.id} position={[o.x,o.y,o.z]} onClick={e=>{e.stopPropagation(); open(l.id)}}>
+          <sphereGeometry args={[.52,16,12]}/><meshStandardMaterial color={ORN_COLS[l.icon]} emissive={ORN_COLS[l.icon]} emissiveIntensity={1.6}/>
+        </mesh>
+      })}
       <Desks />
       <Cafe />
-      <StallSigns />
       <Markers />
       {SIGNS.map((s) => <Sign key={s.id} s={s} post />)}
     </>
   )
+}
+
+function Exhibits({records,open,found}:{records:Records;found:number[];open:(id:number)=>void}) {
+  return <>
+    {rooms.map((room,i)=><group key={room.name} position={[room.x,0,room.z]}>
+      <B p={[0,2,-4]} s={[10,4,.32]} c={room.color}/>
+      <B p={[0,4.04,0]} s={[10,.16,8]} c="#592d21"/>
+      <B p={[0,4.65,-4]} s={[6,1.4,.3]} c={room.color}/>
+      <B p={[0,.02,0]} s={[9.9,.08,8]} c="#8a5542"/>
+      <B p={[0,.07,1.5]} s={[3.1,.03,5]} c={room.color}/>
+      {[-1,1].map(side=><B key={side} p={[side*1.4,.09,1.5]} s={[.08,.01,5]} c="#ffcb67"/>)}
+      <B p={[0,.6,-2]} s={[6,1.2,1.4]} c="#784534"/>
+      <B p={[0,1.24,-2]} s={[6.3,.12,1.6]} c="#e1b272"/>
+      {[-1,1].map(a=><group key={a}>
+        <B p={[5*a,2,0]} s={[.32,4,8]} c={room.color}/>
+        <B p={[3.4*a,2,4]} s={[3.52,4,.32]} c={room.color}/>
+        <B p={[3.4*a,2.1,4.17]} s={[2,1.7,.08]} c="#ffda89" e="#ffac47" ei={2}/>
+        <B p={[3.4*a,2.1,4.24]} s={[.11,1.8,.1]} c="#422415"/>
+        <B p={[3.4*a,2.1,4.24]} s={[2,.11,.1]} c="#422415"/>
+        <B p={[2.7*a,5.1,0]} s={[6,.42,9.2]} rz={-.37*a} c="#f4f7ff" cast/>
+      </group>)}
+      <B p={[0,4.7,4]} s={[4,1.5,.3]} c={room.color}/>
+      <Sign s={{...room,x:0,z:4.22,text:room.name,w:4,h:1.1,yaw:0}} y={4.7}/>
+      <pointLight position={[0,3,0]} intensity={22} distance={8} color="#ffcd89"/>
+      {i===0?[-2,0,2].map(x=><group key={x}>
+        <B p={[x,1.78,-2]} s={[1,1,1]} c={x?'#b72a34':'#187857'}/>
+        <B p={[x,1.79,-2]} s={[.17,1.04,1.04]} c="#ffbc43"/>
+        <B p={[x,1.79,-2]} s={[1.04,1.04,.17]} c="#ffbc43"/>
+      </group>):(i===1?records.memories:records.letters).slice(-5).map((v,j)=>
+        <group key={v.id} onClick={()=>open(i===1?0:v.id)}>
+          <Sign s={{x:(j-2)*1.8,z:-1.9,yaw:0,w:1.65,h:1.2,color:room.color,text:'title' in v?v.title:'✉',sub:records.people.find(p=>p.id===v.id)?.name}} y={1.95}/>
+        </group>)}
+    </group>)}
+    {sweets.map(([x,z],i)=><mesh key={x+','+z} visible={!found.includes(i)} position={[x,height(x,z)+1,z]}>
+      <octahedronGeometry args={[.48]}/><meshStandardMaterial emissive="#ff387c" emissiveIntensity={2} color="#ffce80"/>
+    </mesh>)}
+    <group position={[40,16,-138]}>
+      <B p={[0,-.11,0]} s={[7,.32,6]} c="#876958"/>
+      {[-3,-2,-1,0,1,2,3].map(x=><group key={x}>
+        <B p={[x,.5,-2.9]} s={[.12,1,.12]} c="#663e2b"/>
+        <B p={[x,1.1,-2.9]} s={[.2,.2,.2]} c="#ffde85" e="#ffde85" ei={3}/>
+      </group>)}
+      <B p={[0,.9,-2.9]} s={[6.3,.13,.13]} c="#663e2b"/>
+    </group>
+  </>
 }

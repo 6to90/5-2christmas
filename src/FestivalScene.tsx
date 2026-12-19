@@ -1,0 +1,275 @@
+'use client'
+
+import { useFrame } from '@react-three/fiber'
+import { memo, useEffect, useMemo, useRef } from 'react'
+import * as THREE from 'three'
+import { arena, danceFloor, raceGates, treasures, wallSpot } from './festival'
+import { input } from './input'
+import { Inst, label, type P, type V3 } from './Landmarks'
+import { parking, vehicleKinds } from './vehicles'
+import { awards, cityBuildings, garage, height, school, stage, viewingArea, type Records } from './world'
+
+const cube = new THREE.BoxGeometry()
+const tire = new THREE.TorusGeometry(1, 0.18, 8, 18)
+const metal = new THREE.MeshStandardMaterial({ color: '#b6cad2', roughness: 0.42 })
+const rubber = new THREE.MeshStandardMaterial({ color: '#141724' })
+const glass = new THREE.MeshStandardMaterial({ color: '#41627f', metalness: 0.5, roughness: 0.22 })
+const body = ['#d4454e', '#eac464', '#3b839a'].map(color => new THREE.MeshStandardMaterial({ color, metalness: 0.22 }))
+const headlight = new THREE.MeshBasicMaterial({ color: '#fff0b7' })
+
+export function Vehicles() {
+  const groups = useRef<(THREE.Group | null)[]>([])
+  const wheels = useRef<(THREE.Group | null)[][]>(parking.map(() => []))
+  useFrame(({ camera }, dt) => {
+    groups.current.forEach((g, i) => {
+      const v = input.vehicles[i]
+      if (!g) return
+      g.visible = !!v && Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 145
+      if (!v || !g.visible) return
+      const a = !g.userData.ready || Math.hypot(g.position.x - v.x, g.position.z - v.z) > 5 ? 1 : 1 - Math.exp(-19 * dt)
+      g.userData.ready = true
+      g.position.x += (v.x - g.position.x) * a
+      g.position.z += (v.z - g.position.z) * a
+      g.position.y = height(g.position.x, g.position.z)
+      g.rotation.y += Math.atan2(Math.sin(v.yaw - g.rotation.y), Math.cos(v.yaw - g.rotation.y)) * a
+      g.rotation.z += ((v.kind ? -v.steer * 0.29 : 0) - g.rotation.z) * a
+      wheels.current[i].forEach(w => { if (w) w.rotation.x += v.speed * dt * 2.5 })
+    })
+  })
+  return <>
+    {parking.map((_, i) => {
+      const kind = Math.floor(i / 3)
+      const car = kind === 0
+      const length = vehicleKinds[kind].length
+      return <group key={i} visible={false} ref={g => { groups.current[i] = g }}>
+        <mesh geometry={cube} material={body[kind]} position-y={car ? 0.64 : 0.65}
+          scale={car ? [2.05, 0.55, 3.72] : [kind === 1 ? 0.56 : 0.14, 0.23, 1.67]} />
+        <mesh geometry={cube} material={car ? glass : rubber} position={[0, car ? 1.13 : 0.9, -0.22]}
+          scale={car ? [1.72, 0.64, 1.82] : [0.44, 0.13, 0.6]} />
+        <mesh geometry={cube} material={headlight} position={[0, car ? 0.66 : 0.89, length - 0.02]}
+          scale={car ? [1.76, 0.13, 0.12] : [0.27, 0.21, 0.14]} />
+        {!car && <mesh geometry={cube} material={metal} position={[0, 1.02, 0.64]} scale={[0.69, 0.08, 0.12]} />}
+        {(car ? [-0.91, 0.91] : [0]).flatMap(x => [-length * 0.75, length * 0.75].map(z => [x, z]))
+          .map(([x, z], j) => <group key={j} position={[x, 0.39, z]} ref={g => { if (g) wheels.current[i][j] = g }}>
+            <mesh geometry={tire} material={rubber} rotation-y={Math.PI / 2} scale={0.34} />
+            <mesh geometry={cube} material={metal} scale={[car ? 0.15 : 0.05, 0.62, 0.065]} />
+            <mesh geometry={cube} material={metal} scale={[car ? 0.15 : 0.05, 0.065, 0.62]} />
+          </group>)}
+      </group>
+    })}
+  </>
+}
+
+const props: P[] = []
+const lit: P[] = []
+const trim: P[] = []
+function piece(items: P[], x: number, z: number, y: number, s: V3, c: string) {
+  items.push({ p: [x, height(x, z) + y, z], s, c })
+}
+for (const b of cityBuildings) {
+  if (b.x === school.x) {
+    piece(props, b.x, b.z, 5.4, [b.w + 0.5, 0.48, b.d + 0.6], '#c3c2d4')
+    piece(props, b.x, b.z - b.d / 2, 2.55, [b.w, 5.1, 0.4], b.c)
+    for (const side of [-1, 1]) {
+      piece(props, b.x + side * 9, b.z, 2.55, [0.4, 5.1, b.d], b.c)
+      piece(props, b.x + side * 5.5, b.z + 6, 2.55, [7, 5.1, 0.4], b.c)
+      for (const z of [32.5, 36.5]) {
+        piece(props, b.x + side * 5.5, z, 0.55, [3.5, 0.2, 1.1], '#9b755b')
+      }
+      piece(lit, b.x + side * 5.5, b.z + 6.21, 2.7, [4.2, 1.45, 0.1], '#dbbb89')
+    }
+  } else {
+    piece(props, b.x, b.z, b.h / 2 - 0.25, [b.w, b.h + 1, b.d], b.c)
+    piece(trim, b.x, b.z, b.h + 0.25, [b.w + 0.7, 0.8, b.d + 0.6], '#aaa9b8')
+    piece(props, b.x, b.z + 0.65, b.h + 1.65, [b.w * 0.65, 2.8, b.d * 0.65], b.c)
+    for (let level = 0; level < Math.floor(b.h / 3); level++) {
+      piece(trim, b.x, b.z, 1.05 + level * 3, [b.w + 0.34, 0.19, b.d + 0.34], '#777788')
+      for (const side of [-1, 1]) {
+        for (let n = -2; n <= 2; n++) {
+          const color = (level * 7 + n * 5 + b.x) % 7 < 4 ? '#ffd391' : '#334b74'
+          piece(lit, b.x + n * b.w / 5.4, b.z + side * (b.d / 2 + 0.02), 2.1 + level * 3, [1.04, 1.52, 0.11], color)
+          piece(lit, b.x + side * (b.w / 2 + 0.02), b.z + n * b.d / 5.4, 2.1 + level * 3, [0.11, 1.52, 1.04], color)
+        }
+      }
+    }
+  }
+}
+
+piece(props, stage.x, stage.z, 0.09, [stage.width, 0.2, stage.depth], '#2d203c')
+piece(props, stage.x, stage.z + 2.82, 3.65, [20, 7.3, 0.42], '#252439')
+piece(props, stage.x - 7.4, stage.z + 0.4, 0.72, [0.88, 1.44, 0.6], '#866348')
+piece(props, stage.x + 6.2, stage.z + 1, 0.58, [2.7, 1.15, 0.8], '#71594d')
+piece(trim, stage.x, stage.z - 6, 0.035, [4, 0.09, 7], '#922c44')
+for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
+  piece(props, stage.x + side * 5.8, stage.z - 5 - i * 1.8, 0.38, [4.1, 0.24, 0.65], '#5c495b')
+  piece(lit, stage.x + side * 8.6, stage.z + 2.36, 4.4, [2.2, 4.4, 0.17], '#3b618e')
+}
+for (const [x, z] of raceGates) {
+  piece(lit, x, z, 0.09, [2.55, 0.12, 2.55], '#8ccfe1')
+}
+for (const p of parking) {
+  piece(trim, p.x, p.z, 0.035, [3.35, 0.08, 4.7], '#40485e')
+  piece(lit, p.x + 1.55, p.z, 0.085, [0.08, 0.08, 4.7], '#c6daf0')
+}
+for (let i = 0; i < 32; i++) {
+  const a = i * Math.PI / 16
+  piece(trim, arena.x + Math.sin(a) * arena.r, arena.z + Math.cos(a) * arena.r, 0.16, [0.85, 0.34, 0.85], i % 2 ? '#9b454e' : '#4769ab')
+}
+for (const x of [viewingArea.x - 3, viewingArea.x + 3])
+  piece(props, x, viewingArea.z, 0.43, [3.2, 0.23, 0.72], '#725a58')
+piece(props, wallSpot.x, wallSpot.z + 0.9, 1.3, [4.7, 2.6, 0.34], '#68485c')
+for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+  piece(lit, danceFloor.x + i * 1.3, danceFloor.z + j * 1.3, 0.09, [1.28, 0.16, 1.28],
+    ['#527498', '#9b578c', '#6b82a6'][(i + j + 9) % 3])
+}
+
+const batch = new THREE.Object3D()
+const colors = ['#ef737b', '#8be4d1', '#ffc858', '#96acff'].map(c => new THREE.Color(c))
+const boardSpecs = [
+  { x: garage.x - 0.5, z: garage.z + 1, text: '차량 대여소', sub: 'CAR · MOTO · BIKE', w: 3.9, h: 1.45 },
+  { x: arena.x, z: arena.z - 11.8, text: '눈싸움 경기장', sub: 'SNOWBALL ARENA', w: 4.4, h: 1.45 },
+  { x: danceFloor.x, z: danceFloor.z - 5.8, text: '댄스 플로어', sub: 'GALAXY PARTY', w: 3.85, h: 1.45 },
+  { x: wallSpot.x, z: wallSpot.z + 0.69, text: '메시지 월', sub: 'GALAXY CLASS', w: 4.4, h: 1.54 },
+  { x: stage.x, z: stage.z + 3.1, text: 'ROCKEFELLER PLAZA', sub: 'GRAND CHRISTMAS AWARDS', w: 12, h: 2 },
+]
+const signGeo = new THREE.PlaneGeometry()
+const jewelGeo = new THREE.OctahedronGeometry(0.23)
+const ballGeo = new THREE.SphereGeometry(0.19, 8, 6)
+const glow = new THREE.MeshBasicMaterial({ color: '#ffe4a1' })
+const panelMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false })
+
+export const FestivalScene = memo(function FestivalScene({ people }: { people: Records['people'] }) {
+  const confetti = useRef<THREE.InstancedMesh>(null!)
+  const throws = useRef<THREE.InstancedMesh>(null!)
+  const loot = useRef<THREE.Group>(null!)
+  const gates = useRef<THREE.Mesh>(null!)
+  const winner = useRef<THREE.SpotLight>(null!)
+  const lights = useRef<THREE.Group>(null!)
+  const display = useMemo(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 800
+    canvas.height = 300
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace
+    return { ctx: canvas.getContext('2d')!, texture, key: '' }
+  }, [])
+  useEffect(() => () => { display.texture.dispose() }, [display])
+  useFrame(({ clock, camera }) => {
+    const f = input.festival
+    const at = performance.now()
+    const local = input.poses.get(input.self)
+    const score = f?.event?.scores.find(s => s.id === input.self)
+    const race = f?.event?.kind === 'race' && f.event.phase === 'running' && score && !score.finish
+    gates.current.visible = !!race
+    if (race) {
+      const [x, z] = raceGates[score.checkpoint]
+      gates.current.position.set(x, height(x, z) + 1.25, z)
+      gates.current.rotation.y = clock.elapsedTime
+    }
+    const dance = f?.event?.kind === 'dance' && f.event.phase === 'running'
+    lights.current.visible = !!dance && Math.hypot(camera.position.x - danceFloor.x, camera.position.z - danceFloor.z) < 45
+    lights.current.rotation.y = clock.elapsedTime * 0.54
+    loot.current.children.forEach((mesh, i) => {
+      mesh.visible = f?.event?.kind === 'treasure' && f.event.phase === 'running' && !!score && !score.found.includes(i)
+      mesh.rotation.y = clock.elapsedTime * 1.8
+    })
+    const c = f?.ceremony
+    const count = c?.ends && f ? Math.max(0, Math.ceil((c.ends - (c.pausedAt || f.now)) / 1000)) : 0
+    const names = c?.winners.map(id => people.find(p => p.id === id)?.name ?? '').join(' · ')
+    const line = c?.phase === 'winner' ? names || '발표된 수상자 없음' : c?.phase === 'finale' ? 'MERRY CHRISTMAS!'
+      : c?.phase === 'countdown' ? String(count) : c?.phase === 'nominees' ? 'NOMINEES' : 'GALAXY CLASS'
+    const title = c && c.phase !== 'idle' && c.phase !== 'finale' && c.phase !== 'ended' ? awards[c.category] : 'CHRISTMAS AWARDS'
+    const key = title + line + Boolean(c?.pausedAt)
+    if (key !== display.key) {
+      const { ctx } = display
+      display.key = key
+      const g = ctx.createLinearGradient(0, 0, 800, 300)
+      g.addColorStop(0, '#121630')
+      g.addColorStop(1, '#642f53')
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, 800, 300)
+      ctx.strokeStyle = '#c89662'
+      ctx.lineWidth = 6
+      ctx.strokeRect(13, 13, 774, 274)
+      ctx.textAlign = 'center'
+      ctx.fillStyle = '#ffc786'
+      ctx.font = '600 32px system-ui'
+      ctx.fillText(title, 400, 89, 710)
+      ctx.font = 'bold 56px system-ui'
+      ctx.fillStyle = '#fff4dd'
+      ctx.fillText(line, 400, 193, 710)
+      if (c?.pausedAt) {
+        ctx.font = '600 24px system-ui'
+        ctx.fillText('일시정지', 400, 249)
+      }
+      display.texture.needsUpdate = true
+    }
+    const delta = c?.effect && f ? Math.max(0, f.now + at - input.festivalAt - c.effect) / 1000 : Infinity
+    confetti.current.count = delta < 7 && !c?.pausedAt ? 64 : 0
+    for (let i = 0; i < confetti.current.count; i++) {
+      const a = i * 2.399963, spread = Math.min(4.8, delta * 2.1)
+      batch.position.set(stage.x + Math.sin(a) * spread, 2 + Math.max(0, 6 + i % 4 - (delta - 2) ** 2) + height(stage.x, stage.z),
+        stage.z - 3 + Math.cos(a) * spread)
+      batch.rotation.set(a + delta * 2, delta * 1.2, a)
+      batch.scale.set(0.13, 0.05, 0.09)
+      batch.updateMatrix()
+      confetti.current.setMatrixAt(i, batch.matrix)
+      confetti.current.setColorAt(i, colors[i % colors.length])
+    }
+    if (confetti.current.count) {
+      confetti.current.instanceMatrix.needsUpdate = true
+      confetti.current.instanceColor!.needsUpdate = true
+    }
+    const firstWinner = c?.winners[0]
+    const recipient = firstWinner ? input.poses.get(firstWinner) : undefined
+    winner.current.visible = !!(c?.phase === 'winner' && local && Math.hypot(local.x - stage.x, local.z - stage.z) < 55)
+    const illuminated = recipient && Math.hypot(recipient.x - stage.x, recipient.z - stage.z) < 21 ? recipient : stage
+    winner.current.target.position.set(illuminated.x, height(illuminated.x, illuminated.z), illuminated.z)
+    winner.current.target.updateMatrixWorld()
+    const effects = input.effects.filter(e => at - e.at < 330)
+    throws.current.count = effects.length
+    effects.forEach((e, i) => {
+      const t = (at - e.at) / 330
+      batch.position.set(e.x + t * (e.toX - e.x), e.y + t * (e.toY - e.y) + 0.38 * Math.sin(t * Math.PI), e.z + t * (e.toZ - e.z))
+      batch.rotation.set(0, 0, 0)
+      batch.scale.setScalar(1)
+      batch.updateMatrix()
+      throws.current.setMatrixAt(i, batch.matrix)
+    })
+    if (effects.length) throws.current.instanceMatrix.needsUpdate = true
+  })
+  return <>
+    <Inst items={props} distance={150}><boxGeometry /><meshStandardMaterial roughness={0.66} /></Inst>
+    <Inst items={trim} distance={125}><boxGeometry /><meshStandardMaterial roughness={0.81} /></Inst>
+    <Inst items={lit} distance={130}><boxGeometry /><meshBasicMaterial toneMapped={false} /></Inst>
+    {boardSpecs.map(b => <mesh key={b.text} geometry={signGeo} scale={[b.w, b.h, 1]}
+      position={[b.x, height(b.x, b.z) + (b.x === stage.x ? 7.15 : 1.72), b.z]}>
+      <meshBasicMaterial map={label({ ...b, color: '#b98a54' })} side={THREE.DoubleSide} />
+    </mesh>)}
+    {cityBuildings.filter(b => b.label).map(b => <mesh key={b.label} geometry={signGeo}
+      position={[b.x, height(b.x, b.z) + (b.x === school.x ? 4.8 : b.h * 0.64), b.z + (b.x === school.x ? 6.22 : -b.d / 2 - 0.17)]}
+      rotation-y={b.x === school.x ? 0 : Math.PI} scale={[b.w * 0.91, b.x === school.x ? 0.6 : 3.7, 1]}>
+      <meshBasicMaterial map={label({ text: b.label, sub: '', color: '#e49b6d', w: 9, h: b.x === school.x ? 0.6 : 3.7 })} />
+    </mesh>)}
+    <mesh position={[stage.x, height(stage.x, stage.z) + 4.25, stage.z + 2.54]} rotation-y={Math.PI}
+      geometry={signGeo} scale={[12, 4.1, 1]}>
+      <meshBasicMaterial map={display.texture} toneMapped={false} />
+    </mesh>
+    <mesh position={[stage.x + 6.2, height(stage.x, stage.z) + 1.7, stage.z + 1]} material={glow}>
+      <cylinderGeometry args={[0.46, 0.22, 0.76, 10]} />
+    </mesh>
+    <spotLight ref={winner} position={[stage.x, 10, stage.z - 6]} color="#ffe1a4" intensity={480} angle={0.32} penumbra={0.6} distance={38} visible={false} />
+    <group ref={lights} position={[danceFloor.x, 3.8, danceFloor.z]} visible={false}>
+      <pointLight color="#f15b9c" intensity={60} position-x={4} distance={18} />
+      <pointLight color="#63c5ff" intensity={63} position-x={-4} distance={18} />
+    </group>
+    <group ref={loot}>
+      {treasures.map(t => <mesh key={t.hint} position={[t.x, height(t.x, t.z) + 0.43, t.z]} geometry={jewelGeo} material={glow} visible={false} />)}
+    </group>
+    <mesh ref={gates} visible={false} material={glow}>
+      <octahedronGeometry args={[0.56]} />
+    </mesh>
+    <instancedMesh ref={confetti} args={[cube, panelMaterial, 64]} frustumCulled={false} count={0} />
+    <instancedMesh ref={throws} args={[ballGeo, panelMaterial, 15]} frustumCulled={false} count={0} />
+  </>
+})
