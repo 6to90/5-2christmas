@@ -377,15 +377,26 @@ dialog form {
   width: min(300px, 100%);
   margin: auto;
 }
+.tree svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 15 / 14;
+}
 .tree button {
   margin: 0;
-  line-height: 1.05;
+  display: grid;
+  place-items: center;
+  width: 8%;
+  aspect-ratio: 1;
+  line-height: 1;
   position: absolute;
   transform: translate(-50%, -50%);
   padding: 0;
   background: none;
   border: 0;
   font-size: clamp(16px, 5vw, 19px);
+  transition: background 0.18s, color 0.18s;
 }
 @media (pointer: coarse), (max-width: 680px) {
   .actions {

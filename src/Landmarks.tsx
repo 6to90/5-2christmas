@@ -178,6 +178,7 @@ function Car({ i }: { i: number }) {
       {[-1.9, 1.9].map((z) => <mesh key={z} position={[0, 0.5, z]} rotation-z={Math.PI / 2} scale={[0.45, 2.5, 0.45]}>{WHEEL}<Std c="#2a2a30" r={0.5} m={0.3} /></mesh>)}
       <mesh position={[0, 2.4, 3.0]}><torusGeometry args={[0.5, 0.13, 8, 18]} /><Std c="#2f7d4a" /></mesh>
       <mesh position={[0, 2.4, -3.0]}><torusGeometry args={[0.5, 0.13, 8, 18]} /><Std c="#2f7d4a" /></mesh>
+      <B p={[0, 0.74, 3.29]} s={[0.38, 0.2, 0.72]} c="#35343c" />
       <Inst items={lights}><sphereGeometry args={[1, 8, 6]} /><meshBasicMaterial toneMapped={false} /></Inst>
     </group>
   )

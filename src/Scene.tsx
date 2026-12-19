@@ -30,7 +30,9 @@ function Terrain() {
 }
 
 /** Ribbon following the terrain along a road polyline. */
-function RoadMesh({ pts, w, paving }: { pts: [number, number][]; w: number; paving?: THREE.Texture }) {
+function RoadMesh({ pts, w, paving, color, raise = 0.07 }: {
+  pts: [number, number][]; w: number; paving?: THREE.Texture; color?: string; raise?: number
+}) {
   const geo = useMemo(() => {
     const v: number[] = [], idx: number[] = []
     pts.forEach(([x, z], i) => {
@@ -38,7 +40,7 @@ function RoadMesh({ pts, w, paving }: { pts: [number, number][]; w: number; pavi
       const l = Math.hypot(bx - ax, bz - az) || 1, nx = (bz - az) / l, nz = -(bx - ax) / l
       for (const s of [-1, 1]) {
         const px = x + nx * s * w / 2, pz = z + nz * s * w / 2
-        v.push(px, height(px, pz) + 0.07, pz)
+        v.push(px, height(px, pz) + raise, pz)
       }
       if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i)
     })
@@ -50,13 +52,19 @@ function RoadMesh({ pts, w, paving }: { pts: [number, number][]; w: number; pavi
     g.setIndex(idx)
     g.computeVertexNormals()
     return g
-  }, [pts, w])
+  }, [pts, w, raise])
   return (
     <mesh geometry={geo} receiveShadow>
-      <meshStandardMaterial color={paving?'#dbdef3':'#b4bdd0'} map={paving} roughness={.74} side={THREE.DoubleSide} {...flat} />
+      <meshStandardMaterial color={color ?? (paving?'#dbdef3':'#b4bdd0')} map={paving} roughness={.74} side={THREE.DoubleSide} {...flat} />
     </mesh>
   )
 }
+
+const bikeLane = ROADS.west.pts.map(([x, z], i, pts): [number, number] => {
+  const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]
+  const dx = b[0] - a[0], dz = b[1] - a[1], length = Math.hypot(dx, dz)
+  return [x + dz / length * 2.95, z - dx / length * 2.95]
+})
 
 function Lake({low}:{low:boolean}) {
   const [mirror,setMirror]=useState(false)
@@ -125,6 +133,7 @@ function Ground({low}:{low:boolean}) {
         <meshStandardMaterial color="#e8edf8" roughness={1} {...flat} />
       </mesh>
       {Object.entries(ROADS).map(([k, r]) => <RoadMesh key={k} paving={['market','west','station','hall'].includes(k)?paving:undefined} pts={r.pts} w={r.w} />)}
+      <RoadMesh pts={bikeLane} w={1.85} raise={0.105} color="#5f8a80" />
       <mesh position={[district.x,.045,232]} rotation-x={-Math.PI/2} receiveShadow>
         <planeGeometry args={[144,114]}/>
         <meshStandardMaterial color="#d1d6ed" map={square} roughness={.62}/>

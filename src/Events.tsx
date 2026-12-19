@@ -23,10 +23,11 @@ export function Events({
   read: (n: number) => void
 }) {
   const { people, memories, letters, voted, ranks } = data
-  const [icon, choose] = useState(0)
+  const [chosen, choose] = useState<number>()
   const author = (n: number) => people.find((p) => p.id === n)?.name
   const current = letters.find((l) => l.id === letter)
   const personal = letters.find(l => l.id === id)
+  const icon = chosen ?? personal?.icon ?? 0
   const totals = new Map<string, number>()
   for (const m of memories) totals.set(m.title, (totals.get(m.title) || 0) + 1)
   const ranking = [...totals].sort((a, b) => b[1] - a[1])

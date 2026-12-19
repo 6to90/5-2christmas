@@ -87,6 +87,7 @@ export function Player({
       s.walk += dt * (state === 'run' ? 15 : 10)
       const air = state === 'jump' || state === 'fall'
       const dancing = state === 'dance' || state === 'danceSpin'
+      const bike = state === 'drive' && input.vehicles.find(v => v.driver === id && v.kind === 2)
       const time = (input.festival?.now ?? 0) / 1000 + (performance.now() - input.festivalAt) / 1000
       const sway = dancing ? Math.sin(time * (state === 'danceSpin' ? 8 : 5)) : 0
       g.rotation.z = sway * 0.18
@@ -95,6 +96,11 @@ export function Player({
       legs.current[0].rotation.x = sw
       legs.current[1].rotation.x = -sw
       if (state === 'ride' || state === 'drive') legs.current[1].rotation.x = sw
+      if (bike) {
+        const pedal = Math.sin(s.walk) * Math.min(0.63, Math.abs(bike.speed) * 0.21)
+        legs.current[0].rotation.x += pedal
+        legs.current[1].rotation.x -= pedal
+      }
       legs.current[2].rotation.x = dancing ? 1.8 + sway : state === 'celebrate' || air ? 2 : -sw
       legs.current[3].rotation.x =
         dancing ? 1.8 - sway : state === 'wave' || state === 'celebrate' ? 2.7 + Math.sin(clock.elapsedTime * 14) * 0.4 : air ? 2 : sw

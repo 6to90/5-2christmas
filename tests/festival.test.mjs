@@ -29,6 +29,23 @@ function setup(t) {
   return { db, f, poses, send, step, view, start, effects }
 }
 
+test('old three-category ballots survive the eight-category migration', t => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  initialize(db)
+  db.exec(`INSERT INTO people(name) VALUES ('Star'),('Snow');
+    DROP TABLE votes;
+    CREATE TABLE votes(id INTEGER REFERENCES people, category INTEGER CHECK(category BETWEEN 0 AND 2),
+      candidate INTEGER REFERENCES people, PRIMARY KEY(id,category));
+    INSERT INTO votes VALUES(1,2,2);`)
+  initialize(db)
+  initialize(db)
+  assert.deepEqual({ ...db.prepare('SELECT * FROM votes').get() }, { id: 1, category: 2, candidate: 2 })
+  db.exec('INSERT INTO votes VALUES(1,7,2)')
+  assert.throws(() => db.exec('INSERT INTO votes VALUES(1,7,1)'), /UNIQUE/)
+  assert.throws(() => db.exec('INSERT INTO votes VALUES(1,8,1)'), /CHECK/)
+})
+
 test('drivable parking and circuit, exclusive occupancy, recovery and train dwell', () => {
   const fleet = new Fleet()
   const points = ROADS.circuit.pts
@@ -69,15 +86,26 @@ test('race requires ordered drivable gates and persists a two-lap finish', t => 
   assert.ok(view(2).event.dispute)
   Object.assign(racer, { x, z })
   step(100)
-  for (let lap = 0; lap < raceLaps; lap++) {
-    for (const [x, z] of ROADS.circuit.pts) {
-      Object.assign(racer, { x, z })
-      step(145)
+  const fleet = new Fleet()
+  const car = fleet.vehicles[0]
+  const route = ROADS.circuit.pts.slice(0, -1)
+  const [nx, nz] = route[1]
+  Object.assign(car, { x, z, yaw: Math.atan2(nx - x, nz - z), driver: racer.id })
+  let waypoint = 1
+  for (let i = 0; i < 3600 && view(2).event.phase === 'running'; i++) {
+    if (Math.hypot(route[waypoint][0] - car.x, route[waypoint][1] - car.z) < 1.6) {
+      waypoint = (waypoint + 1) % route.length
     }
+    const [tx, tz] = route[waypoint]
+    const desired = Math.atan2(tx - car.x, tz - car.z) - car.yaw
+    const steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(desired), Math.cos(desired)) * 3.8))
+    fleet.step(car, racer, 0.43, steer, false, 0.033)
+    step(33)
   }
   const event = view(2).event
   assert.equal(event.phase, 'finished')
   assert.deepEqual(event.winners, [2])
+  assert.equal(event.scores[0].lap, raceLaps)
   assert.ok(event.scores[0].finish > 30000)
   assert.equal(db.prepare('SELECT COUNT(*) n FROM race_records').get().n, 1)
 })

@@ -16,7 +16,7 @@ test('뉴욕 광장과 마켓 거리, 브루클린 골목', async ({ page }, inf
   try {
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('console', (m) => {
-      if (m.type() === 'error') errors.push(m.text().slice(0, 500))
+      if (m.type() === 'error') errors.push((m.location().url + ' ' + m.text()).trim().slice(0, 500))
     })
     await page.setViewportSize({ width: 1100, height: 680 })
     await page.goto(origin)

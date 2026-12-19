@@ -18,7 +18,7 @@ export function clearVehicle(v: Vehicle, x: number, z: number, yaw: number, flee
   const kind = vehicleKinds[v.kind]
   const s = Math.sin(yaw), c = Math.cos(yaw), y = height(x, z)
   for (const length of [-kind.length, 0, kind.length]) {
-    for (const width of [-kind.radius, kind.radius]) {
+    for (const width of [-kind.radius, 0, kind.radius]) {
       const px = x + s * length + c * width
       const pz = z + c * length - s * width
       const [bx, bz] = boundary(px, pz)

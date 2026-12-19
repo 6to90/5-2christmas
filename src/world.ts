@@ -647,7 +647,7 @@ export const places = [
   { name:'윈터 빌리지 대로', x: district.x, z: 175, action:'기념 촬영' },
   { name:'뉴욕 아이스링크', x: rink.x, z: rink.z, action:'기념 촬영' },
   { name: '갤럭시 페스티벌', ...festival, action: '축제 활동' },
-  { name: '차량 대여소', ...garage, action: '차량 선택' },
+  { name: '차량 대여소', x: garage.x + 2, z: garage.z, action: '차량 선택' },
   { name: '은하수반 학교', ...school, action: '교실 모임' },
   { name: '록펠러 플라자', ...rockefeller, action: '시상식' },
   { name: '타임스 스퀘어', ...timesSquare, action: '기념 촬영' },

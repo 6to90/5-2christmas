@@ -2,13 +2,14 @@ import { decodeFrame } from '../src/frames.ts'
 import { test, expect } from '@playwright/test'
 import { launch, invites } from './fixture.mjs'
 test.use({
+  actionTimeout: 20000,
   launchOptions: {
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
     args: ['--enable-unsafe-swiftshader'],
   },
 })
 test('입장, 화면 크기, 두 접속자, 이벤트와 새로고침', async ({ browser }, info) => {
-  test.setTimeout(240000)
+  test.setTimeout(330000)
   const { origin, stop } = await launch(3187)
   const errors = [],
     pages = []
@@ -27,7 +28,7 @@ test('입장, 화면 크기, 두 접속자, 이벤트와 새로고침', async ({
       )
       page.on('pageerror', (e) => errors.push(e.stack || e.message))
       page.on('console', (m) => {
-        if (m.type() === 'error') errors.push(m.text().slice(0, 150))
+        if (m.type() === 'error') errors.push((m.location().url + ' ' + m.text()).trim().slice(0, 250))
       })
       page.on('response', (r) => {
         if (r.status() >= 400) errors.push(r.status() + ' ' + new URL(r.url()).pathname)
@@ -123,6 +124,13 @@ test('입장, 화면 크기, 두 접속자, 이벤트와 새로고침', async ({
     await b.locator('.tree button').tap()
     await expect(b.getByText('메리 크리스마스')).toBeVisible()
     await b.screenshot({ path: info.outputPath('letter.png') })
+    await a.getByRole('button', { name: '닫기' }).click()
+    await a.getByRole('button', { name: '이벤트', exact: true }).click()
+    await a.locator('dialog nav').getByText('소원 트리').click()
+    await a.locator('[name=message]').fill('메리 크리스마스, 은하수반!')
+    await a.getByText('트리에 걸기').click()
+    await expect(b.getByText('메리 크리스마스, 은하수반!', { exact: true })).toBeVisible()
+    await expect(a.locator('.tree button')).toHaveText('⭐')
     await a.locator('dialog nav').getByText('결과').click()
     await expect(a.getByText(/눈꽃1 · .+표/)).toHaveCount(0)
     await a.locator('dialog nav').getByText('엔딩').click()
@@ -132,9 +140,6 @@ test('입장, 화면 크기, 두 접속자, 이벤트와 새로고침', async ({
     await a.getByRole('button', { name: '지도' }).click()
     await a.getByRole('button', { name: /차량 대여소/ }).click()
     await expect(a.locator('.hud small')).toHaveText('차량 대여소')
-    await a.keyboard.down('a')
-    await a.waitForTimeout(950)
-    await a.keyboard.up('a')
     await a.getByRole('button', { name: /자동차 탑승/ }).click()
     await expect(a.getByRole('button', { name: /차량 하차/ })).toBeVisible()
     await a.keyboard.down('w')

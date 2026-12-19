@@ -118,6 +118,12 @@ for (let i = 0; i < 32; i++) {
 for (const x of [viewingArea.x - 3, viewingArea.x + 3])
   piece(props, x, viewingArea.z, 0.43, [3.2, 0.23, 0.72], '#725a58')
 piece(props, wallSpot.x, wallSpot.z + 0.9, 1.3, [4.7, 2.6, 0.34], '#68485c')
+piece(trim, school.x + 13, school.z - 1, 0.025, [9, 0.08, 12], '#5d7180')
+for (const side of [-1, 1]) {
+  piece(lit, school.x + 13 + side * 4.1, school.z - 1, 0.08, [0.08, 0.06, 11.3], '#d7e0e4')
+  piece(lit, school.x + 13, school.z - 1 + side * 5.6, 0.08, [8.25, 0.06, 0.08], '#d7e0e4')
+}
+piece(lit, school.x + 13, school.z - 1, 0.08, [8.25, 0.06, 0.08], '#d7e0e4')
 for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
   piece(lit, danceFloor.x + i * 1.3, danceFloor.z + j * 1.3, 0.09, [1.28, 0.16, 1.28],
     ['#527498', '#9b578c', '#6b82a6'][(i + j + 9) % 3])
