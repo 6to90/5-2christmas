@@ -1,1 +1,20 @@
-export default { reactStrictMode: false, devIndicators: false }
+export default {
+  reactStrictMode: false,
+  devIndicators: false,
+  async rewrites() {
+    const backend = process.env.GAME_SERVER_ORIGIN
+    if (!backend) return []
+    const url = new URL(backend)
+    if (url.protocol !== 'https:' || url.origin !== backend)
+      throw new Error('GAME_SERVER_ORIGIN must be an HTTPS origin without a path or trailing slash')
+
+    return {
+      beforeFiles: ['/session', '/live'].map(source => ({
+        source,
+        destination: backend + source,
+      })),
+      afterFiles: [],
+      fallback: [],
+    }
+  },
+}

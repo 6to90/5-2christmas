@@ -30,3 +30,13 @@ Playwright에 맞는 Chromium이 필요하다. 설치된 실행 파일을 사용
 - [ ] 프로세스 재시작, RSS, CPU, 디스크 여유, 5xx, 접속 수와 소켓 종료 빈도를 감시한다. /session 익명 GET은 200과 null을 반환한다. DB 정상 여부는 별도로 확인한다.
 - [ ] 장애 시 입장을 중단하고 최신 DB와 WAL을 보존한다. 호환되는 직전 빌드를 별도 경로에서 검사한다. 이전 백업 복원은 신규 기록 손실 가능성을 확인하고 승인 후에만 수행한다.
 - [ ] 운영 승인과 예산을 확인한다. 운영 서비스는 생성하지 않았으며 비용은 미산정이다.
+
+## Vercel 주소에서 게임 서버 연결
+
+Vercel 운영 환경의 `GAME_SERVER_ORIGIN`을 장기 실행 Node 서버의 HTTPS 원점으로 설정하고 다시 배포한다. 프런트엔드는 같은 도메인의 `/session`과 `/live` 요청을 그 서버로 전달한다. 백엔드의 `GAME_ORIGIN`은 참가자가 여는 Vercel 운영 주소로 지정한다.
+
+Node 서버에서 `npm run build` 후 `npm start`를 실행한다. 포트에 직접 연결하는 호스팅 서비스에서만 `GAME_HOST=0.0.0.0`으로 지정한다. `GAME_DB`에는 서비스의 영속 디스크 경로를 사용하고 초대 코드는 백엔드의 비밀 저장소에 넣는다.
+
+Railway를 사용하는 경우 저장소의 `main`을 단일 서비스에 연결한다. 볼륨을 `/data`에 마운트하고 `GAME_DB=/data/christmas.sqlite`, `GAME_HOST=0.0.0.0`으로 지정한다. Railway가 제공하는 `PORT`를 사용한다. 빌드 명령은 `npm run build`, 시작 명령은 `npm start`, 헬스체크는 `/session`을 사용한다. Railway에서 발급한 HTTPS 주소를 Vercel의 `GAME_SERVER_ORIGIN`에 넣는다. [Railway 볼륨](https://docs.railway.com/volumes/reference) · [Railway 헬스체크](https://docs.railway.com/deployments/healthchecks)
+
+Vercel 운영 주소의 `GET /session`이 접속 전에는 `200`과 `null`을 반환하는지 확인한다. 별도 테스트 초대로 로그인해 보안 쿠키 발급, 익명 WebSocket 거절, 인증된 `/live` 접속, 두 브라우저 사이의 이동 반영을 확인한다.

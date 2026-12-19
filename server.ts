@@ -27,7 +27,7 @@ import {
 } from './src/world.ts'
 
 const dev = process.env.NODE_ENV !== 'production'
-const host = '127.0.0.1',
+const host = process.env.GAME_HOST || '127.0.0.1',
   port = Number(process.env.PORT || 3000)
 const app = next({ dev, hostname: host, port })
 await app.prepare()
