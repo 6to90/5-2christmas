@@ -35,7 +35,7 @@ export function Events({
     return (
       <article>
         <h2>
-          {ornaments[current.icon]} {author(current.id)}의 편지
+          {ornaments[current.icon]} {author(current.id)}의 메시지
         </h2>
         <p>{current.message}</p>
         <button onClick={() => read(0)}>트리로 돌아가기</button>
@@ -118,9 +118,9 @@ export function Events({
       )}
       {step === 2 && (
         <>
-          <h2>디지털 크리스마스 트리</h2>
+          <h2>우리 반 메시지 오너먼트 트리</h2>
           <div className="tree">
-            <svg viewBox="0 0 300 280" aria-label="편지 트리">
+            <svg viewBox="0 0 300 280" aria-label="메시지 오너먼트 트리">
               <path fill="#996645" d="M138 225h24v52h-24z" />
               <path
                 fill="#135e53"
@@ -144,7 +144,7 @@ export function Events({
               return (
                 <button
                   key={l.id}
-                  aria-label={author(l.id) + '의 편지'}
+                  aria-label={`${author(l.id)}의 메시지 오너먼트 읽기`}
                   style={{ left: 50 + (i - rows[row] - (count - 1) / 2) * 8.5 + '%', top: 19 + row * 11 + '%' }}
                   onClick={() => read(l.id)}
                 >
@@ -158,26 +158,34 @@ export function Events({
               {ornaments[l.icon]} {author(l.id)}
             </button>
           ))}
-          {(
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                send({ type: 'letter', index: icon, message: new FormData(e.currentTarget).get('message') })
-              }}
-            >
-              <h3>{personal ? '내 편지 수정' : '오너먼트 선택'}</h3>
+          <form
+            className="ornament-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              send({ type: 'letter', index: icon, message: new FormData(e.currentTarget).get('message') })
+            }}
+          >
+            <h3>{personal ? '내 메시지 오너먼트 수정' : '메시지 오너먼트 만들기'}</h3>
+            <p>오너먼트를 고르고 우리 반 친구들에게 남길 메시지를 적어 주세요.</p>
+            <div className="ornament-picker" role="group" aria-label="오너먼트 선택">
               {ornaments.map((o, i) => (
-                <button key={o} type="button" aria-pressed={i === icon} onClick={() => choose(i)}>
+                <button
+                  key={o}
+                  type="button"
+                  aria-label={`${o} 오너먼트`}
+                  aria-pressed={i === icon}
+                  onClick={() => choose(i)}
+                >
                   {o}
                 </button>
               ))}
-              <label>
-                우리 반에 남길 편지
-                <textarea key={personal?.message ?? ''} name="message" required maxLength={500} defaultValue={personal?.message} />
-              </label>
-              <button className="gold">트리에 걸기</button>
-            </form>
-          )}
+            </div>
+            <label>
+              우리 반에 남길 메시지
+              <textarea key={personal?.message ?? ''} name="message" required maxLength={500} defaultValue={personal?.message} />
+            </label>
+            <button className="gold">{personal ? '메시지 오너먼트 수정' : '트리에 메시지 걸기'}</button>
+          </form>
         </>
       )}
       {step === 3 && (
