@@ -816,7 +816,7 @@ export function counterAt(x:number,z:number) {
 
 // The first three IDs are used by existing SQLite ballots.
 export const awards = ['분위기 메이커', '리액션왕', '숨은 MVP', '개그왕', '친절왕', '팀플레이어', '패션왕', '베스트 메이트']
-export const ornaments = ['🔔','⭐','🎁','❤️','❄️']
+export const ornaments = ['🔔','⭐','🎁','❤️','❄️','🧦','🍬']
 export const actions=['idle','walk','run','jump','fall','wave','celebrate','ride','wait','drive','dance','danceSpin'] as const
 export type Pose = { id:number; x:number; y:number; z:number; yaw:number; state:typeof actions[number] }
 export type Records = {

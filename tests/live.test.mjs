@@ -85,8 +85,9 @@ test('single room integration', { timeout: 60000 }, async (t) => {
       first.send({ type: 'vote', index: 0, candidate: 33 })
       first.send({ type: 'memory', title: 'x'.repeat(31), story: 'test' })
       first.send({ type: 'letter', id: 2, index: 0, message: 'test' })
+      first.send({ type: 'letter', index: 5, message: '   \n  ' })
       first.send({ type: 'ride' })
-      await until(() => first.errors === 5)
+      await until(() => first.errors === 6)
       assert.equal(self().z, 22)
       last.send({ type: 'admin', action: 'voting', value: 'open' })
       await until(() => last.errors === 1)
@@ -190,7 +191,7 @@ test('temporary SQLite restart and full station ride', { timeout: 90000 }, async
     await once(ws, 'open')
   }
   await open()
-  ws.send(JSON.stringify({ type: 'letter', index: 0, message: '저장' }))
+  ws.send(JSON.stringify({ type: 'letter', index: 5, message: '저장' }))
   await until(() => records?.letters.length === 1)
   ws.close()
   await once(ws, 'close')
@@ -199,6 +200,8 @@ test('temporary SQLite restart and full station ride', { timeout: 90000 }, async
   records = undefined
   await open()
   await until(() => records?.letters[0]?.message === '저장')
+  assert.equal(records.letters[0].icon, 5)
+  assert.equal(records.people.find(person => person.id === records.letters[0].id).name, '기차')
   ws.send(JSON.stringify({ type: 'travel', index: 5 }))
   await until(() => state.x === -62)
   ws.send(JSON.stringify({ type: 'ride' }))
