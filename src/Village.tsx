@@ -48,7 +48,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
   const captureRef = useRef<(() => void) | null>(null)
   const socket = useRef<WebSocket | null>(null)
   const modal = useRef<HTMLDialogElement>(null)
-  const [status, setStatus] = useState('연결 중…')
+  const [status, setStatus] = useState('')
   const [data, setData] = useState<Records>()
   const [festival, setFestival] = useState<FestivalView>()
   const [online, setOnline] = useState<number[]>([])
@@ -102,6 +102,10 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
       ws.binaryType = 'arraybuffer'
       socket.current = ws
       lastFrame = performance.now()
+      ws.onopen = () => {
+        retry = 0
+        setStatus('')
+      }
       ws.onmessage = (e) => {
         const m = typeof e.data === 'string' ? JSON.parse(e.data) : decodeFrame(new Uint8Array(e.data))
         if (m.error) notify(m.error)
@@ -171,24 +175,15 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
                       : '',
         )
       }
-      ws.onclose = async (e) => {
+      ws.onclose = (e) => {
         if (stopped) return
         resetInput()
         if (e.code === 4001) {
           setStatus('다른 창에서 접속했습니다.')
           return
         }
-        setStatus('재연결 중…')
-        try {
-          const response = await fetch('/session', { cache: 'no-store', signal: AbortSignal.timeout(4000) })
-          if (response.ok && !(await response.json())) {
-            location.reload()
-            return
-          }
-        } catch {
-          // Retry the socket when the session endpoint is temporarily unreachable.
-        }
-        if (!stopped) timer = window.setTimeout(connect, Math.min(5000, 500 * 2 ** retry++))
+        setStatus('')
+        if (!stopped) timer = window.setTimeout(connect, Math.min(3000, 300 * 2 ** retry++))
       }
     }
     connect()
