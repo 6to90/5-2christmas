@@ -2,7 +2,19 @@
 import { decodeFrame } from './frames'
 import dynamic from 'next/dynamic'
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { input, movement, resetInput } from './input'
+import { rideLabel } from './train'
+import { OperationsPanel, Spectator } from './Spectator'
+import type { StaffView } from './operations'
+import { input, movement, resetInput, type ViewMode } from './input'
+import { voiceClient } from './voice-client'
+import { arenaStore } from './arena-client'
+import { soloStore } from './solo-client'
+import { SoloOverlay } from './SoloGame'
+import { SkateHud } from './SkateHud'
+import { applyCamera, defaults, loadCamera, type CameraSettings } from './camera-settings'
+import { ambience } from './sfx'
+import { nearPortal, nearSeat, nearSkateStart, onBryantIce, seatTaken, secrets } from './park'
+import { ArenaHud } from './ArenaPanel'
 import { nearest, counterAt, offering, places, sweets, INTERACTIONS, type Pose, type Records } from './world'
 import { Events } from './Events'
 import { FestivalPanel, ceremonyNames } from './FestivalPanel'
@@ -48,10 +60,21 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
   const captureRef = useRef<(() => void) | null>(null)
   const socket = useRef<WebSocket | null>(null)
   const modal = useRef<HTMLDialogElement>(null)
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState('연결 중…')
+  const [staff, setStaff] = useState<StaffView>()
+  const [countdown, setCountdown] = useState(0)
+  const [cameraVersion, refreshCamera] = useState(0)
+  const watching = !!staff?.watching
   const [data, setData] = useState<Records>()
   const [festival, setFestival] = useState<FestivalView>()
   const [online, setOnline] = useState<number[]>([])
+  const foundSecrets = useRef(new Set<number>())
+  const runActive = useRef(false)
+  const [run, setRun] = useState<{ ms: number; next: number; total: number; at: number } | null>(null)
+  runActive.current = !!run
+  const [cam, setCam] = useState<CameraSettings>(defaults)
+  useEffect(() => { const s = loadCamera(); setCam(s); applyCamera(s) }, [])
+  const camera = (change: Partial<CameraSettings>) => { const s = { ...cam, ...change }; setCam(s); applyCamera(s); setZoom(s.zoom) }
   const [area, setArea] = useState(0),
     [action, setAction] = useState('')
   const [panel, setPanel] = useState(''),
@@ -84,6 +107,35 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
     if (socket.current?.readyState === 1) socket.current.send(JSON.stringify(m))
     else notify('연결을 복구한 후 다시 시도해 주세요.')
   }
+  function watch(mode: ViewMode, target = 0, car = input.camera.car) {
+    if (!staff) return
+    if (!watching) send({ type:'observe', active:true })
+    Object.assign(input.camera, { mode, target, car })
+    refreshCamera(n => n + 1)
+    show('')
+  }
+  function exitWatch() {
+    if (staff?.role !== 'SPECTATOR') send({ type:'observe', active:false })
+    document.exitPointerLock?.()
+  }
+  function takePhoto(active: boolean) {
+    input.photo = active
+    input.camera.mode = 'free'
+    resetInput()
+    setCountdown(0)
+    setPhoto(active)
+  }
+  useEffect(() => {
+    if (!countdown) return
+    const timer = setTimeout(() => {
+      setCountdown(countdown - 1)
+      if (countdown === 1) {
+        try { captureRef.current?.() }
+        catch { notify('이 기기에서 사진을 저장하지 못했어요.') }
+      }
+    }, 1000)
+    return () => clearTimeout(timer)
+  }, [countdown])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => notify(''), 3600)
@@ -114,6 +166,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
           socket.current = ws
           lastFrame = performance.now()
           ws.onopen = () => {
+            voiceClient.attach(d => ws.send(JSON.stringify(d)), me.id)
             retry = 0
             setStatus('')
           }
@@ -133,7 +186,24 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
                   : (m.from === me.id ? '친구들에게 나눠 줬어요 · ' : '친구가 나눠 줬어요 · ') + snack,
               )
             }
-            if (m.records) setData(m.records)
+            if (m.voice) voiceClient.handle(m.voice)
+            if (m.arena) arenaStore.set(m.arena, m.tournament ?? null)
+            if (m.skate) {
+              if ('run' in m.skate) setRun(m.skate.run ? { ...m.skate.run, at: performance.now() } : null)
+              if (m.skate.result) { notify(`스케이트 대시 ${(m.skate.result.ms / 1000).toFixed(2)}초 · 내 최고 ${(m.skate.result.best / 1000).toFixed(2)}초 · ${m.skate.result.rank}위`); chime([660, 880, 1320]) }
+            }
+            if (m.solo?.started) soloStore.started(m.solo.started)
+            if (m.solo?.result) soloStore.finished(m.solo.result)
+            if (m.leaderboard) soloStore.leaderboard(m.leaderboard)
+            if (m.review) window.alert('신고된 편지 · 열람 기록이 남습니다.\n\n' + m.review)
+            if (m.staff) {
+              input.watching = m.staff.watching
+              setStaff(m.staff)
+            }
+            if (m.records) {
+              if (m.records.unlocked && input.festival?.unlocked === false) notify('편지와 오너먼트가 열렸어요!')
+              setData(m.records)
+            }
             if (m.vehicles) input.vehicles = m.vehicles
             if (m.festival) {
               input.festival = m.festival
@@ -156,6 +226,11 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
               ids = next.join()
               setOnline(next)
             }
+            if (input.watching && input.camera.target && !input.poses.has(input.camera.target)) {
+              input.camera.target = 0
+              input.camera.mode = 'free'
+              notify('관전 대상이 나가 자유 카메라로 돌아왔어요.')
+            }
             const p = input.poses.get(me.id)
             if (!p) return
             const { index, distance } = nearest(p.x, p.z)
@@ -163,14 +238,21 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             const plaza = Math.hypot(p.x, p.z) < 30
             const desk = INTERACTIONS.LetterWritingInteraction.some((d) => Math.hypot(d.x - p.x, d.z - p.z) <= d.r)
             setArea(plaza ? 0 : index)
+            const here = index === 21 && distance < 12 ? 'cafe' : index === 22 && distance < 14 ? 'arcade' : index === 20 && distance < 24 ? 'park' : 'outdoor'
+            if (here !== sound) { sound = here; ambience(here) }
+            const seat = nearSeat(p.x, p.z), portal = nearPortal(p.x, p.z)
             const nearbyVehicle = input.vehicles.find(v => !v.driver && Math.hypot(p.x - v.x, p.z - v.z) <= 5)
             setAction(
-              p.state === 'ride'
-                ? '열차 하차'
-                : p.state === 'wait'
-                  ? '열차 대기 취소'
-                  : p.state === 'drive'
+              rideLabel(p, m.train) || (p.state === 'drive'
                     ? '차량 하차'
+                    : p.state === 'sit'
+                      ? '일어나기'
+                    : onBryantIce(p.x, p.z) && nearSkateStart(p.x, p.z) && !runActive.current
+                      ? '스케이트 레이스 시작'
+                    : portal
+                      ? '포털 · ' + portal.label
+                    : seat && !seatTaken(seat, input.poses.values(), me.id)
+                      ? '앉기'
                     : Math.hypot(p.x - wallSpot.x, p.z - wallSpot.z) < 4
                       ? '메시지 월'
                     : nearbyVehicle
@@ -183,17 +265,26 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
                         ? '소원 트리'
                         : distance < (index === 5 ? 3.9 : index === 7 ? 18 : 10)
                           ? places[index].action
-                          : '',
+                          : ''),
             )
           }
           ws.onclose = (e) => {
             if (stopped) return
             resetInput()
+            if (e.code === 4004 || e.code === 4005 || e.code === 4010) {
+              setStaff(undefined)
+              setData(undefined)
+              input.watching = false
+              show('')
+              if (e.code === 4004) setStatus('운영자가 퇴장시켰습니다. 다시 입장하려면 새로고침하세요.')
+              else location.reload()
+              return
+            }
             if (e.code === 4001) {
               setStatus('다른 창에서 접속했습니다.')
               return
             }
-            setStatus('')
+            setStatus('연결이 끊겼어요 · 재연결 중…')
             if (!stopped) timer = window.setTimeout(connect, Math.min(3000, 300 * 2 ** retry++))
           }
         } catch (error) {
@@ -207,6 +298,8 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
     }
     connect()
     let moving = false
+    let forced = false
+    let sound = ''
     const interval = setInterval(() => {
       const ws = socket.current
       if (!ws || ws.readyState !== 1) return
@@ -214,9 +307,20 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
         ws.close()
         return
       }
-      const m = movement(input.poses.get(me.id)?.state === 'drive'),
+      if (input.watching || input.photo) return
+      const m: Record<string, unknown> & ReturnType<typeof movement> = movement(input.poses.get(me.id)?.state === 'drive'),
         active = !!(m.x || m.z || m.jump)
-      if (active || moving || m.type === 'drive' || performance.now() - last > 2500) {
+      const fighting = arenaStore.mine(me.id)
+      if (fighting && m.type === 'input') {
+        m.yaw = input.yaw + Math.PI
+        m.pitch = -input.pitch
+        m.slide = input.keys.has('KeyC')
+        input.first = fighting.kind === 'mayhem'
+        forced = input.first
+      } else if (!fighting && forced) {
+        input.first = forced = false
+      }
+      if (active || moving || fighting || m.type === 'drive' || performance.now() - last > 2500) {
         ws.send(JSON.stringify(m))
         last = performance.now()
       }
@@ -227,12 +331,16 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
       clearInterval(interval)
       clearTimeout(timer)
       socket.current?.close()
+      input.watching = input.photo = false
       input.vehicles = []
       input.festival = undefined
       input.effects = []
       resetInput()
     }
-  }, [me.id])
+  }, [me.id, show])
+  function fire() {
+    send({ type: 'arena', action: 'fire', yaw: input.yaw + Math.PI, pitch: -input.pitch })
+  }
   function throwSnow() {
     const angle = input.yaw + Math.PI
     send({ type: 'festival', action: 'throw', yaw: Math.atan2(Math.sin(angle), Math.cos(angle)) })
@@ -251,8 +359,18 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
       if (index >= 0) return send({ type: 'festival', action: 'collect', index })
     }
     if (!action) return
+    if (action === '앉기' || action === '일어나기') return send({ type: 'sit' })
+    if (action === '스케이트 레이스 시작') return send({ type: 'skate', action: 'start' })
+    if (action.startsWith('포털 · ')) {
+      const p = input.poses.get(me.id)
+      const portal = p && nearPortal(p.x, p.z)
+      if (portal?.solo) { show(''); send({ type: 'solo', action: 'start', game: portal.solo, level: 1 > 0 && portal.solo === 'match' ? 1 : 0 }); return }
+      if (portal?.arena) send({ type: 'arena', action: 'join', kind: portal.arena })
+      show(portal?.arena ? '아케이드' : '활동')
+      return
+    }
     if (action === '메시지 월') show('메시지 월')
-    else if (action.startsWith('열차 ')) send({ type: 'ride' })
+    else if (action.startsWith('열차 ')) send({ type: 'ride', action: action === '열차 탑승' ? 'board' : undefined })
     else if (action === '차량 하차') send({ type: 'vehicle' })
     else if (action.endsWith(' 탑승')) {
       const p = input.poses.get(me.id)
@@ -262,9 +380,15 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
     else if (action.endsWith(' 나누기')) send({ type: 'cookie' })
     else if (action === '편지 쓰기' || area === 0 || area === 10) show('이벤트', 2)
     else if (area === 7 || area === 9) show('이벤트', area === 7 ? 1 : 0)
-    else if (area === 5) send({ type: 'ride' })
+    else if (area === 5) send({ type: 'ride', action: 'board' })
     else if (area === 1) send({ type: 'bell' })
     else if (area === 13 || area === 15 || area === 18) show('활동')
+    else if (area === 20) {
+      const p = input.poses.get(me.id)!
+      const s = secrets.findIndex((q, i) => !foundSecrets.current.has(i) && Math.hypot(p.x - q.x, p.z - q.z) < 3)
+      if (s < 0) notify('반짝이는 보석 모양에 가까이 다가가 보세요. 찾은 선물 ' + foundSecrets.current.size + ' / ' + secrets.length)
+      else { foundSecrets.current.add(s); chime(); notify(secrets[s].text + ' (' + foundSecrets.current.size + ' / ' + secrets.length + ')') }
+    }
     else if (area === 14) notify('주차 칸의 빈 차량에 다가가 E를 누르세요.')
     else if (area === 16) show('시상식')
     else if (area === 2) {
@@ -284,27 +408,54 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
         notify('선물 포장 완료! 🎁')
         chime()
       }
-    } else setPhoto(true)
+    } else takePhoto(true)
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (soloStore.active()) return
       if (e.key === 'Escape') {
-        if (photo) setPhoto(false)
+        if (photo) takePhoto(false)
+        else if (!panel && watching) exitWatch()
         else if (!panel && !document.pointerLockElement) show('설정')
         return
       }
       if (panel || photo || e.repeat) return
+      if (staff && ['F1','F2','F3','F4'].includes(e.code)) {
+        e.preventDefault()
+        const id = input.camera.target || online.find(v => v !== me.id)
+        if (e.code === 'F4' && festival?.admin) show('관리')
+        else if (e.code === 'F1') watch('free')
+        else if (id) watch(e.code === 'F2' ? 'first' : 'third', id)
+        return
+      }
+      if (watching) return
+      const duel = arenaStore.mine(me.id)
+      if (duel) {
+        if (e.code === 'KeyR') send({ type: 'arena', action: 'reload' })
+        else if (e.code === 'KeyQ') send({ type: 'arena', action: 'tackle' })
+        else if (e.code === 'KeyF') send({ type: 'arena', action: 'trap' })
+      }
       if (e.code === 'KeyE') interact()
       if (e.code === 'KeyM') show('지도')
-      if (e.code === 'KeyV') send({ type: 'wave' })
+      if (e.code === 'KeyV') {
+        const mine = input.poses.get(me.id)
+        if (mine && (mine.state === 'ride' || mine.state === 'aisle')) input.seatThird = !input.seatThird
+        else input.first = !input.first
+        notify(input.seatThird && (mine?.state === 'ride' || mine?.state === 'aisle') ? '3인칭 시점' : input.first ? '1인칭 시점' : '3인칭 시점')
+      }
+      if (e.code === 'KeyB') send({ type: 'wave' })
       if (e.code === 'KeyQ' && festival?.event && ['snow', 'teams'].includes(festival.event.kind)) throwSnow()
       if (input.poses.get(me.id)?.state === 'drive') {
-        if (e.code === 'KeyF') send({ type: 'vehicle', recover: true })
+        if (e.code === 'KeyF' || e.code === 'KeyR') send({ type: 'vehicle', recover: true })
         if (e.code === 'KeyC') input.chase = !input.chase
       }
     }
+    const click = (e: MouseEvent) => {
+      if (e.button === 0 && document.pointerLockElement && arenaStore.mine(me.id)?.kind === 'mayhem') fire()
+    }
+    addEventListener('mousedown', click)
     addEventListener('keydown', key)
-    return () => removeEventListener('keydown', key)
+    return () => { removeEventListener('keydown', key); removeEventListener('mousedown', click) }
   })
   const event = festival?.event
   const score = event?.scores.find(s => s.id === me.id)
@@ -322,7 +473,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
         </p>
       ) : (
         data &&
-        online.length > 0 && (
+        (online.length > 0 || watching) && (
           <Graphics>
             <Game
               id={me.id}
@@ -342,22 +493,21 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
       )}
       {photo ? (
         <nav className="return">
-          <button
-            onClick={() => {
-              if (lost || !captureRef.current) return notify('마을 화면이 준비된 후 다시 시도해 주세요.')
-              try {
-                captureRef.current()
-              } catch {
-                notify('이 기기에서 사진을 저장하지 못했어요.')
-              }
-            }}
-          >
-            사진 저장
-          </button>
-          <button onClick={() => setPhoto(false)}>촬영 모드 끝내기</button>
+          <button disabled={!!countdown} onClick={() => {
+            if (lost || !captureRef.current) return notify('마을 화면이 준비된 후 다시 시도해 주세요.')
+            setCountdown(3)
+          }}>{countdown || '사진 저장'}</button>
+          <button onClick={() => takePhoto(false)}>촬영 모드 끝내기</button>
         </nav>
+      ) : watching && data ? (
+        <Spectator key={cameraVersion} people={data.people} online={online} watch={watch} exit={exitWatch}
+          manage={() => show('관리')} locked={staff.role === 'SPECTATOR'} />
       ) : (
         <>
+          <SoloOverlay send={send} />
+          <SkateHud run={run} cancel={() => send({ type: 'skate', action: 'cancel' })} />
+          <ArenaHud id={me.id} name={n => data?.people.find(p => p.id === n)?.name ?? ''} send={send} fire={fire}
+            touch={typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches} />
           <header className="hud">
             <div>
               <b>{me.name}</b> <span>● {online.length}명</span>
@@ -394,11 +544,13 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             </button>
           </div>
           {driving && <div className="speed">{vehicleKinds[driving.kind].label} · {Math.round(Math.abs(driving.speed) * 3.6)} km/h</div>}
+          {festival && (festival.director.notice || festival.director.announcement) &&
+            <button className="broadcast" onClick={() => show('활동')}>{festival.director.announcement || festival.director.notice}</button>}
           {(event || (festival && festival.ceremony.phase !== 'idle' && festival.ceremony.phase !== 'ended')) && (
             <div className="festival-live">
               {event && (
                 <button onClick={() => show('활동')}>
-                  {games[event.kind]}{event.phase === 'lobby' ? ' · 참가 신청' : event.phase === 'finished' ? ' · 결과' :
+                  {games[event.kind]}{event.phase === 'lobby' ? ' · 참가 신청' : event.phase === 'finished' ? ' · 결과' : event.phase === 'cancelled' ? ' · 취소' : event.pausedAt ? ' · 일시정지' :
                     ` · ${Math.max(0, Math.ceil((event.ends - (festival?.now ?? 0)) / 1000))}초`}
                 </button>
               )}
@@ -428,11 +580,14 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             data={data}
             send={send}
             letter={letter}
+            categories={festival?.categories}
             voting={festival?.voting ?? 'closed'}
             read={read}
           />
         )}
-        {festival && data && ['활동', '메시지 월', '친구', '시상식', '관리'].includes(panel) &&
+        {panel === '관리' && staff && festival?.admin && data &&
+          <OperationsPanel staff={staff} people={data.people} online={online} self={me.id} send={send} watch={watch} now={festival.now} />}
+        {festival && data && ['활동', '아케이드', '리더보드', '메시지 월', '친구', '시상식', '관리'].includes(panel) &&
           <FestivalPanel view={festival} tab={panel} data={data} id={me.id} online={online} send={send}
             go={show} travel={travel} throwSnow={() => { throwSnow(); show('') }} />}
         {panel === '지도' && (
@@ -454,16 +609,17 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
         )}
         {panel === '설정' && (
           <>
-            <label>
-              카메라 거리
-              <input
-                type="range"
-                min={3}
-                max={14}
-                value={zoom}
-                onChange={(e) => setZoom((input.zoom = Number(e.target.value)))}
-              />
-            </label>
+            <label>기본 시점
+              <select value={cam.first ? 'first' : 'third'} onChange={e => camera({ first: e.target.value === 'first' })}>
+                <option value="third">3인칭</option><option value="first">1인칭</option></select></label>
+            <label>마우스·터치 감도 {cam.sens.toFixed(1)}
+              <input type="range" min={0.4} max={2.5} step={0.1} value={cam.sens} onChange={e => camera({ sens: Number(e.target.value) })} /></label>
+            <label>시야각(FOV) {cam.fov}°
+              <input type="range" min={50} max={95} step={1} value={cam.fov} onChange={e => camera({ fov: Number(e.target.value) })} /></label>
+            <label>3인칭 카메라 거리
+              <input type="range" min={3} max={14} value={zoom} onChange={e => camera({ zoom: Number(e.target.value) })} /></label>
+            <label className="choice"><input type="checkbox" checked={cam.invertY} onChange={e => camera({ invertY: e.target.checked })} />Y축 반전</label>
+            <p>V: 1인칭/3인칭 전환 (열차 좌석에서는 좌석 시점 전환) · B: 손인사 · 휠: 3인칭 거리 · 카메라 흔들림 효과는 없어요.</p>
             <button onClick={() => setLow(!low)}>그래픽 · {low ? '절전' : '고화질'}</button>
             <button
               onClick={async () => {
@@ -495,7 +651,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             <button
               onClick={() => {
                 show('')
-                setPhoto(true)
+                takePhoto(true)
               }}
             >
               촬영 모드

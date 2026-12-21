@@ -608,6 +608,8 @@ export function resolve(x: number, z: number, y: number): [number, number] {
 }
 /** True if the 3D point is inside any collider volume (used by the camera). */
 export function blocked(x: number, z: number, y: number) {
+  for (const [bx, bz, hx, hz, , h] of parkBoxes) if (h > 3 && y < h && Math.abs(x - bx) < hx && Math.abs(z - bz) < hz) return true
+  if (y > 3.3 && ((Math.abs(x - cafe.x) < cafe.hw + .3 && Math.abs(z - cafe.z) < cafe.hd + .3) || (Math.abs(x - arcade.x) < arcade.hw + .3 && Math.abs(z - arcade.z) < arcade.hd + .3))) return true
   if (y > 3.78 && rooms.some(r=>Math.abs(x-r.x)<5.1 && Math.abs(z-r.z)<4.1)) return true
   if (y > 3 && Math.abs(x-STATION.x)<3.5 && Math.abs(z-STATION.z)<3.6) return true
   const [rx, rz] = resolve(x, z, y)
@@ -634,6 +636,11 @@ export function getSpawns() {
   return (spawns = out)
 }
 
+import { parkBoxes, parkCircles, park, cafe, arcade, bryant, onBryantIce } from './park.ts'
+for (const [x, z, hx, hz, yaw, h] of parkBoxes) box(x, z, hx, hz, yaw, h)
+for (const [x, z, r, h] of parkCircles) circ(x, z, r, h)
+/** Skating surface: the Winter Village rink and the Bryant Park rink. */
+export const onSkate = (x: number, z: number) => onIce(x, z) || onBryantIce(x, z)
 export const places = [
   { name: '미드타운 광장', x: 0, z: 22, action: '소원 트리' },
   { name: '브루클린 눈꽃 마을', x: -60, z: -9, action: '종 울리기' },
@@ -652,6 +659,11 @@ export const places = [
   { name: '록펠러 플라자', ...rockefeller, action: '시상식' },
   { name: '타임스 스퀘어', ...timesSquare, action: '기념 촬영' },
   { name: '눈싸움 관람석', ...viewingArea, action: '경기 관전' },
+  { name: '5번가 · Fifth Avenue', x: 15, z: 52, action: '기념 촬영' },
+  { name: '센트럴 파크', x: park.x + 6, z: park.z - 12, action: '숨은 선물 찾기' },
+  { name: '크리스마스 카페', x: cafe.x + cafe.hw + 4, z: cafe.z, action: '기념 촬영' },
+  { name: '윈터 아케이드', x: arcade.x, z: arcade.z + arcade.hd + 4, action: '기념 촬영' },
+  { name: '브라이언트 파크 스케이트장', x: bryant.x, z: bryant.z - bryant.d / 2 - 5, action: '스케이트 레이스' },
 ]
 // Reserve nearby walkable landing points, keeping the first arrival on the landmark.
 export function arrival(index: number, occupied: Pose[]) {
@@ -817,12 +829,17 @@ export function counterAt(x:number,z:number) {
 // The first three IDs are used by existing SQLite ballots.
 export const awards = ['분위기 메이커', '리액션왕', '숨은 MVP', '개그왕', '친절왕', '팀플레이어', '패션왕', '베스트 메이트']
 export const ornaments = ['🔔','⭐','🎁','❤️','❄️','🧦','🍬']
-export const actions=['idle','walk','run','jump','fall','wave','celebrate','ride','wait','drive','dance','danceSpin'] as const
+export const ornamentColors = ['#c0392b', '#d4a017', '#2e6fd1', '#e8ecf5', '#2f9e5b']
+export type Letter = { id:number; icon:number; color:number; message:string; recipient:number }
+export const actions=['idle','walk','run','jump','fall','wave','celebrate','ride','wait','drive','dance','danceSpin','aisle','sit','skate'] as const
 export type Pose = { id:number; x:number; y:number; z:number; yaw:number; state:typeof actions[number] }
 export type Records = {
   people: {id:number; name:string}[]
   memories: {id:number; title:string; story:string}[]
-  letters: {id:number; icon:number; message:string}[]
+  unlocked: boolean
+  letters: (Omit<Letter, 'message'> & { message?:string })[]
+  direct: Letter[]
+  drafts: Letter[]
   ranks: {category:number; candidate:number}[]
   voted:number[]
 }

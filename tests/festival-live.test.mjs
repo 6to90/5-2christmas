@@ -23,7 +23,7 @@ test('two peers share the fleet, moderated wall, edited letters, treasure, quiz 
     peers.forEach(p => p.ws.terminate())
     await stop()
   })
-  for (let i = 0; i < 2; i++) {
+  async function connect(i) {
     const { cookie, id } = await enter(origin, i)
     const ws = new WebSocket(origin.replace('http:', 'ws:') + '/live', { origin, headers: { cookie } })
     const p = { id, ws, errors: 0, send: m => ws.send(JSON.stringify(m)) }
@@ -34,13 +34,15 @@ test('two peers share the fleet, moderated wall, edited letters, treasure, quiz 
         if (m.error) p.errors++
         Object.assign(p, {
           vehicles: m.vehicles ?? p.vehicles, view: m.festival ?? p.view, records: m.records ?? p.records,
+          review: m.review ?? p.review, staff: m.staff ?? p.staff,
         })
       }
     })
     peers.push(p)
     await once(ws, 'open')
+    return p
   }
-  const [host, guest] = peers
+  const host = await connect(0), guest = await connect(1)
   const pose = (p, id = p.id) => p.poses?.find(v => v.id === id)
   const within = (p, target, radius) => {
     const at = pose(p)
@@ -105,6 +107,10 @@ test('two peers share the fleet, moderated wall, edited letters, treasure, quiz 
   await waitFor(() => host.view.wall.length === 1)
   assert.equal(host.view.wall[0].author, '익명')
   guest.send({ type: 'letter', index: 2, message: '첫 편지' })
+  await waitFor(() => host.records?.letters[0]?.icon === 2)
+  assert.equal(host.records.letters[0].message, undefined)
+  assert.deepEqual(host.view.moderation.letters, [])
+  admin('unlock', { value: 'open' })
   await waitFor(() => host.records?.letters[0]?.message === '첫 편지')
   guest.send({ type: 'letter', index: 4, message: '수정한 편지' })
   await waitFor(() => host.records?.letters[0]?.message === '수정한 편지')
@@ -145,4 +151,19 @@ test('two peers share the fleet, moderated wall, edited letters, treasure, quiz 
   act(guest, 'dance', { index: 1 })
   await waitFor(() => pose(host, guest.id)?.state === 'danceSpin')
   assert.equal(guest.errors, 1)
+
+  const recipient = await connect(2)
+  const message = '개인 편지 신고 검증'
+  guest.send({ type: 'letter', index: 4, recipient: recipient.id, message })
+  await waitFor(() => recipient.records?.direct[0]?.message === message)
+  recipient.send({ type: 'letter', action: 'report', index: guest.id, recipient: recipient.id, message })
+  await waitFor(() => host.view.moderation.letters.length === 1)
+  assert.ok(!JSON.stringify([host.records, host.view]).includes(message))
+  const index = host.view.moderation.letters[0].id
+  admin('reviewLetter', { index })
+  await waitFor(() => host.review === message && host.staff.audit.some(row =>
+    row.command === 'reviewLetter' && row.target === guest.id && !row.failure))
+  assert.ok(!JSON.stringify(host.staff).includes(message))
+  admin('deleteLetter', { index })
+  await waitFor(() => recipient.records.direct.length === 0)
 })

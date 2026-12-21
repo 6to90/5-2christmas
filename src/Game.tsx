@@ -1,4 +1,6 @@
 'use client'
+import { ParkScene } from './ParkScene'
+import { ArenaScene } from './ArenaScene'
 import { Loader } from '@react-three/drei'
 import { Canvas } from '@react-three/fiber'
 import { memo, Suspense, useEffect, useRef, useState } from 'react'
@@ -10,25 +12,50 @@ import { Scene } from './Scene'
 
 function Touch({ photo, driving }: { photo: boolean; driving: boolean }) {
   const [knob, setKnob] = useState<[number, number]>([0, 0])
+  const [base, setBase] = useState<[number, number] | null>(null)
+  const [mode, setMode] = useState<'walk' | 'skate' | 'drive' | 'seated'>('walk')
   const joy = useRef<number | null>(null)
   const look = useRef<{ id: number; x: number; y: number } | null>(null)
   const origin = useRef<[number, number]>([0, 0])
+  const radius = useRef(56)
+
+  // Context buttons follow what the avatar is doing (read a few times a second, not every frame).
+  useEffect(() => {
+    const id = setInterval(() => {
+      const st = input.poses.get(input.self)?.state
+      setMode(st === 'drive' ? 'drive' : st === 'ride' || st === 'aisle' || st === 'sit' ? 'seated' : st === 'skate' ? 'skate' : 'walk')
+    }, 250)
+    return () => clearInterval(id)
+  }, [])
 
   useEffect(() => {
+    const size = () => { radius.current = Math.max(48, Math.min(80, Math.round(Math.min(innerWidth, innerHeight) * 0.13))) }
+    // Every way a touch can silently disappear (cancel, rotation, tab switch, gesture) releases the stick: no stuck movement.
+    const reset = () => {
+      joy.current = null
+      look.current = null
+      input.joyX = input.joyY = 0
+      input.boost = false
+      setKnob([0, 0])
+      setBase(null)
+    }
     const down = (e: PointerEvent) => {
       if (input.paused || e.pointerType === 'mouse' || !(e.target as HTMLElement).closest('canvas,.stick')) return
-      if (!photo && e.clientX < innerWidth / 2 && joy.current === null) {
+      if (e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.2 && joy.current === null) {
         joy.current = e.pointerId
         origin.current = [e.clientX, e.clientY]
-      } else if (!look.current) look.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
+        setBase([e.clientX, e.clientY]) // floating stick: appears where the thumb lands
+      } else if (!look.current && e.clientX >= innerWidth * 0.3) look.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
     }
     const move = (e: PointerEvent) => {
       if (e.pointerId === joy.current) {
-        const dx = Math.max(-50, Math.min(50, e.clientX - origin.current[0]))
-        const dy = Math.max(-50, Math.min(50, e.clientY - origin.current[1]))
-        input.joyX = dx / 50
-        input.joyY = -dy / 50
-        setKnob([dx * 0.7, dy * 0.7])
+        const R = radius.current, dead = 0.12
+        const rx = e.clientX - origin.current[0], ry = e.clientY - origin.current[1], len = Math.hypot(rx, ry)
+        const m = Math.min(1, len / R), mag = m < dead ? 0 : (m - dead) / (1 - dead) // analog magnitude with a small dead zone
+        const ux = len ? rx / len : 0, uy = len ? ry / len : 0
+        input.joyX = ux * mag
+        input.joyY = -uy * mag
+        setKnob([ux * m * 45, uy * m * 45])
       } else if (look.current && e.pointerId === look.current.id) {
         input.lookX += e.clientX - look.current.x
         input.lookY += e.clientY - look.current.y
@@ -41,33 +68,53 @@ function Touch({ photo, driving }: { photo: boolean; driving: boolean }) {
         joy.current = null
         input.joyX = input.joyY = 0
         setKnob([0, 0])
+        setBase(null)
       }
       if (look.current?.id === e.pointerId) look.current = null
     }
+    const hidden = () => { if (document.hidden) reset() }
+    const noMenu = (e: Event) => e.preventDefault()
+    size()
     addEventListener('pointerdown', down)
     addEventListener('pointermove', move)
     addEventListener('pointerup', up)
     addEventListener('pointercancel', up)
+    addEventListener('blur', reset)
+    addEventListener('resize', size)
+    addEventListener('resize', reset)
+    addEventListener('orientationchange', reset)
+    addEventListener('contextmenu', noMenu)
+    addEventListener('gesturestart', noMenu)
+    document.addEventListener('visibilitychange', hidden)
     return () => {
       removeEventListener('pointerdown', down)
       removeEventListener('pointermove', move)
       removeEventListener('pointerup', up)
       removeEventListener('pointercancel', up)
-      input.joyX = input.joyY = 0
-      joy.current = look.current = null
+      removeEventListener('blur', reset)
+      removeEventListener('resize', size)
+      removeEventListener('resize', reset)
+      removeEventListener('orientationchange', reset)
+      removeEventListener('contextmenu', noMenu)
+      removeEventListener('gesturestart', noMenu)
+      document.removeEventListener('visibilitychange', hidden)
+      reset()
     }
   }, [photo])
 
-  if (photo) return null
-
+  const hold = (on: boolean) => () => { input.boost = on }
+  const seated = mode === 'seated'
   return (
     <>
-      <div className="stick">
+      <div className="stick" data-active={base ? '' : undefined} style={base ? { left: base[0] - 65, top: base[1] - 65, bottom: 'auto' } : undefined}>
         <div className="knob" style={{ transform: `translate(${knob[0]}px,${knob[1]}px)` }} />
       </div>
-      <button className="jump" onPointerDown={() => (input.jump = true)}>
-        {driving ? '브레이크' : '점프'}
-      </button>
+      {!photo && <button className="view-toggle" aria-label="시점 전환" onPointerDown={() => { const p = input.poses.get(input.self); if (p?.state === 'ride' || p?.state === 'aisle') input.seatThird = !input.seatThird; else input.first = !input.first }}>시점</button>}
+      {!photo && !seated && mode !== 'drive' && <button className="boost" aria-label={mode === 'skate' ? '가속' : '달리기'}
+        onPointerDown={hold(true)} onPointerUp={hold(false)} onPointerCancel={hold(false)} onPointerLeave={hold(false)}>{mode === 'skate' ? '가속' : '달리기'}</button>}
+      {!photo && !seated && <button className="jump" onPointerDown={() => (input.jump = true)}>
+        {driving || mode === 'drive' ? '브레이크' : mode === 'skate' ? '점프' : '점프'}
+      </button>}
     </>
   )
 }
@@ -171,6 +218,8 @@ export default memo(function Game({
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >
         <Suspense fallback={null}>
+          <ArenaScene />
+          <ParkScene />
           <Scene player={player} records={records} found={found} open={open} low={low} />
           <Avatars>
             <Player playerPosition={player} self id={id} name="" />
@@ -189,7 +238,8 @@ export default memo(function Game({
       </Canvas>
       <Loader />
       {touch ? <Touch photo={photo} driving={input.poses.get(id)?.state === 'drive'} /> : !photo &&
-        <div className="hint">WASD 이동 · Shift 달리기 · Space 점프 · 드래그 시점 · 휠 확대 · Esc 메뉴</div>}
+        <div className="hint">{input.watching ? 'WASD 이동 · Space 상승 · Ctrl 하강 · Shift 고속 · F1 자유 · F2/F3 추적' :
+          'WASD 이동 · Shift 달리기 · Space 점프 · 드래그 시점 · 휠 확대 · V 1인칭 · B 손인사 · Esc 메뉴'}</div>}
     </div>
   )
 })

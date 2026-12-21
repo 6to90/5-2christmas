@@ -1,10 +1,14 @@
 'use client'
+import { sfx } from './sfx'
+import { arenas } from './arena'
 import { createInstances } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useImperativeHandle, useRef } from 'react'
 import * as THREE from 'three'
-import { input } from './input'
-import { blocked, height, CAPACITY } from './world'
+import { input, movement } from './input'
+import { renderRider } from './train'
+import { arena, danceFloor } from './festival'
+import { blocked, height, CAPACITY, stage, festival, trainPose } from './world'
 import { label } from './Landmarks'
 
 const [Boxes, Box] = createInstances()
@@ -52,6 +56,51 @@ export function Avatars({ children }: { children: React.ReactNode }) {
   )
 }
 
+export function cameraFrame(camera: THREE.Camera, dt: number, pitch: number) {
+  const { mode, target, car, event } = input.camera
+  const pose = input.poses.get(target)
+  const look = (x: number, y: number, z: number, yaw: number, d: number, rise: number) => {
+    camera.position.set(x - d * Math.sin(yaw), y + rise, z - d * Math.cos(yaw))
+    camera.lookAt(x, y, z)
+    input.yaw = yaw - Math.PI
+  }
+  if (mode === 'event') {
+    const kind = event || (input.festival?.ceremony.phase && !['idle','ended'].includes(input.festival.ceremony.phase)
+      ? 'awards' : input.festival?.event?.kind)
+    if (kind === 'awards') look(stage.x, 3, stage.z, 0, 17, 3)
+    else if (kind === 'dance') look(danceFloor.x, 1, danceFloor.z, 0, 12, 6)
+    else if (kind === 'snow' || kind === 'teams') look(arena.x, 1, arena.z, 0, 19, 14)
+    else if (kind === 'race') look(111, 1, 84, 0, 35, 64)
+    else if (kind === 'mayhem' || kind === 'frost' || kind === 'heist') {
+      const o = arenas[kind]
+      if (kind === 'frost') look(o.x, 1, o.z + 105, Math.PI / 2, 120, 55)
+      else look(o.x, 1, o.z, 0, kind === 'mayhem' ? 40 : 38, kind === 'mayhem' ? 42 : 30)
+    }
+    else look(festival.x, 1, festival.z, 0, 21, kind === 'treasure' ? 35 : 12)
+  } else if (mode === 'train' || mode === 'cabin') {
+    const p = trainPose[car]
+    if (mode === 'cabin') look(p.x, 2.36, p.z, p.yaw + Math.PI, 2.65, .74)
+    else look(p.x, 2, p.z, p.yaw + 1.05, 16, 7)
+  } else if (mode !== 'free' && pose) {
+    const onboard = pose.state === 'ride' || pose.state === 'aisle'
+    const p = onboard ? renderRider(pose, input.train) : pose
+    const eye = p.y + (onboard ? 1.36 : 1.65)
+    if (mode === 'first') {
+      camera.position.set(p.x, eye, p.z)
+      camera.rotation.set(-pitch, p.yaw - Math.PI, 0, 'YXZ')
+      input.yaw = p.yaw - Math.PI
+    } else look(p.x, eye, p.z, p.yaw, onboard ? 1.25 : mode === 'vehicle' ? 12 : 6, onboard ? .45 : 2.8)
+  } else {
+    const { x, z } = movement()
+    const speed = (input.keys.has('ShiftLeft') ? 45 : 10) * dt
+    const vertical = Number(input.keys.has('Space')) - Number(input.keys.has('ControlLeft') || input.keys.has('ControlRight'))
+    camera.position.x += x * speed
+    camera.position.z += z * speed
+    camera.position.y += vertical * speed
+    camera.rotation.set(-pitch, input.yaw, 0, 'YXZ')
+  }
+}
+
 export function Player({
   self = false,
   playerPosition,
@@ -66,7 +115,7 @@ export function Player({
   const { camera } = useThree()
   const avatar = useRef<THREE.Group>(null)
   useImperativeHandle(self ? playerPosition : null, () => avatar.current!, [])
-  const st = useRef({ pitch: 0.045, walk: 0, init: false, d: 10 })
+  const st = useRef({ pitch: 0.045, walk: 0, init: false, d: 10, trainYaw: null as number | null, air: false, land: 0, stepSign: 0, fov: 0, px: 0, pz: 0 })
   const tag = useRef<THREE.Sprite>(null)
   const legs = useRef<THREE.Group[]>([])
 
@@ -76,26 +125,58 @@ export function Player({
         g = avatar.current!,
         dt = Math.min(rawDt, 0.1)
       const pose = input.poses.get(id)
+      if (self && s.fov !== input.fov) {
+        s.fov = input.fov
+        if (camera instanceof THREE.PerspectiveCamera) { camera.fov = input.fov; camera.updateProjectionMatrix() }
+      }
+      if (self && (input.watching || input.photo)) {
+        input.yaw -= input.lookX * .0035 * input.sens
+        s.pitch = Math.min(1.5, Math.max(-1.5, s.pitch + input.lookY * .0035 * input.sens * input.ySign))
+        input.lookX = input.lookY = 0
+        cameraFrame(camera, dt, s.pitch)
+        if (input.watching) {
+          g.position.copy(camera.position)
+          g.scale.setScalar(.00001)
+          g.visible = false
+          s.init = false
+          return
+        }
+      }
       if (!pose) return
-      const { x, y, z, yaw, state } = pose
+      const onboard = pose.state === 'ride' || pose.state === 'aisle'
+      const { x, y, z, yaw, state } = onboard ? renderRider(pose, input.train) : pose
       const snap = !s.init || Math.hypot(g.position.x - x, g.position.z - z) > 5
-      const alpha = snap ? 1 : 1 - Math.exp(-17 * dt)
+      const alpha = snap || onboard ? 1 : 1 - Math.exp(-17 * dt)
       g.position.x += (x - g.position.x) * alpha
-      g.position.y += (y - g.position.y) * alpha
+      g.position.y += (y - (state === 'sit' ? .38 : 0) - g.position.y) * alpha
       g.position.z += (z - g.position.z) * alpha
       g.rotation.y += Math.atan2(Math.sin(yaw - g.rotation.y), Math.cos(yaw - g.rotation.y)) * alpha
-      s.walk += dt * (state === 'run' ? 15 : 10)
+      s.walk += dt * (state === 'run' ? 15 : state === 'skate' ? 7 : 10)
       const air = state === 'jump' || state === 'fall'
+      if (self) {
+        const moved = dt > 0 ? Math.hypot(g.position.x - s.px, g.position.z - s.pz) / dt : 0
+        s.px = g.position.x; s.pz = g.position.z
+        sfx.skate(state === 'skate' && !air ? moved : 0)
+        if (!s.air && air && state === 'jump') sfx.jump()
+        if (s.air && !air && !onboard && state !== 'drive') sfx.land()
+        const phase = Math.sign(Math.sin(s.walk))
+        if (phase !== s.stepSign && phase > 0 && (state === 'walk' || state === 'run') && !air) sfx.step()
+        s.stepSign = phase
+      }
+      if (s.air && !air && !onboard && state !== 'drive') s.land = .16
+      s.air = air
+      s.land = Math.max(0, s.land - dt)
+      g.position.y -= Math.sin(Math.PI * s.land / .16) * .055
       const dancing = state === 'dance' || state === 'danceSpin'
       const bike = state === 'drive' && input.vehicles.find(v => v.driver === id && v.kind === 2)
       const time = (input.festival?.now ?? 0) / 1000 + (performance.now() - input.festivalAt) / 1000
       const sway = dancing ? Math.sin(time * (state === 'danceSpin' ? 8 : 5)) : 0
       g.rotation.z = sway * 0.18
-      const sw = dancing ? sway * 0.37 : air ? 0.48 : state === 'walk' || state === 'run' ? Math.sin(s.walk) * 0.8 :
-        (state === 'ride' || state === 'drive') ? -0.87 : 0
+      const sw = dancing ? sway * 0.37 : air ? 0.48 : state === 'skate' ? Math.sin(s.walk * .5) * .45 : state === 'walk' || state === 'run' ? Math.sin(s.walk) * 0.8 :
+        (state === 'ride' || state === 'drive' || state === 'sit') ? -0.87 : 0
       legs.current[0].rotation.x = sw
       legs.current[1].rotation.x = -sw
-      if (state === 'ride' || state === 'drive') legs.current[1].rotation.x = sw
+      if (state === 'ride' || state === 'drive' || state === 'sit') legs.current[1].rotation.x = sw
       if (bike) {
         const pedal = Math.sin(s.walk) * Math.min(0.63, Math.abs(bike.speed) * 0.21)
         legs.current[0].rotation.x += pedal
@@ -106,12 +187,17 @@ export function Player({
         dancing ? 1.8 - sway : state === 'wave' || state === 'celebrate' ? 2.7 + Math.sin(clock.elapsedTime * 14) * 0.4 : air ? 2 : sw
       s.init = true
       // Instanced parts inherit world transforms even when the parent is hidden.
+      if (self && input.photo) {
+        g.visible = true
+        g.scale.setScalar(onboard ? .7 : .85)
+        return
+      }
       if (!self) {
         const d = camera.position.distanceTo(g.position)
         const screen = tag.current!
         const scale = Math.min(2.9, d * 0.115)
         screen.scale.set(scale, scale * 0.24, 1)
-        screen.visible = d < 30
+        screen.visible = !input.photo && d < 30
         const local = playerPosition.current
         const along =
           (g.position.x - camera.position.x) * Math.sin(input.yaw) +
@@ -120,28 +206,54 @@ export function Player({
           (g.position.x - camera.position.x) * Math.cos(input.yaw) -
           (g.position.z - camera.position.z) * Math.sin(input.yaw)
         const obscures =
-          local &&
+          !input.watching && !input.photo && !onboard && local &&
           along < 0 &&
           -along < Math.hypot(local.position.x - camera.position.x, local.position.z - camera.position.z) &&
           Math.abs(across) < 0.82
-        g.visible = d > 2.9 && !obscures
-        g.scale.setScalar(g.visible ? 0.85 : 0.00001)
+        g.visible = d > (onboard || input.watching ? .55 : 2.9) && !obscures
+        g.scale.setScalar(g.visible ? (onboard ? .7 : .85) : .00001)
         return
       }
-      if (snap) input.yaw = yaw - Math.PI
+      if (onboard) {
+        input.yaw = s.trainYaw === null ? yaw - Math.PI : input.yaw + yaw - s.trainYaw
+        s.trainYaw = yaw
+        input.yaw -= input.lookX * .0035 * input.sens
+        s.pitch = Math.min(1.2, Math.max(-1, s.pitch + input.lookY * .0035 * input.sens * input.ySign))
+        input.lookX = input.lookY = 0
+        if (input.seatThird) {
+          // Third person inside the moving carriage: offset is clamped in the car's local frame so it never leaves the walls.
+          g.visible = true
+          g.scale.setScalar(.7)
+          const sn = Math.sin(yaw), cs = Math.cos(yaw), d = 1.9
+          const ox = Math.sin(input.yaw) * Math.cos(s.pitch) * d, oz = Math.cos(input.yaw) * Math.cos(s.pitch) * d
+          const lx = Math.max(-1.05, Math.min(1.05, ox * cs - oz * sn)), lz = Math.max(-2.6, Math.min(2.6, ox * sn + oz * cs))
+          camera.position.set(x + lx * cs + lz * sn, Math.min(y + 1.3 + Math.sin(s.pitch) * d, y + 2.2), z - lx * sn + lz * cs)
+          camera.lookAt(x, y + .95, z)
+          return
+        }
+        g.visible = false
+        g.scale.setScalar(.00001)
+        camera.position.set(x, y + 1.36, z)
+        camera.rotation.set(-s.pitch, input.yaw, 0, 'YXZ')
+        return
+      }
+      if (snap || s.trainYaw !== null) input.yaw = yaw - Math.PI
+      s.trainYaw = null
       if (state === 'drive' && input.chase) {
         const desired = yaw - Math.PI
         input.yaw += Math.atan2(Math.sin(desired - input.yaw), Math.cos(desired - input.yaw)) * alpha
       }
-      input.yaw -= input.lookX * 0.0035
-      s.pitch = Math.min(1.2, Math.max(-0.35, s.pitch + input.lookY * 0.0035))
+      input.yaw -= input.lookX * 0.0035 * input.sens
+      s.pitch = Math.min(1.2, Math.max(input.first ? -1 : -0.35, s.pitch + input.lookY * 0.0035 * input.sens * input.ySign))
+      input.pitch = s.pitch
       input.lookX = input.lookY = 0
+      const mount = state === 'drive' ? input.vehicles.find(v => v.driver === id) : undefined
       const { x: tx, y: base, z: tz } = g.position,
-        ty = base + 1.8
+        ty = base + (input.first && mount ? [1.25, 1.55, 1.6][mount.kind] ?? 1.5 : 1.8)
       const dx = Math.sin(input.yaw) * Math.cos(s.pitch),
         dy = Math.sin(s.pitch),
         dz = Math.cos(input.yaw) * Math.cos(s.pitch)
-      let d = state === 'drive' && !input.chase ? 4 : input.zoom
+      let d = input.first ? 0.05 : state === 'drive' && !input.chase ? 4 : input.zoom
       for (let t = 0.25; t <= d; t += 0.2) {
         const px = tx + dx * t,
           py = ty + dy * t,

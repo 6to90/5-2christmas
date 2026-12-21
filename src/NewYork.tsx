@@ -134,10 +134,35 @@ for (const [i, b] of blocks.entries()) {
   }
   box(0, 1.27, 4.51, 1.7, 2.66, 0.16, iron)
   shelves[i % 4].push({ p: at(0, 1.8, 4.62), ry: yaw, s: [1.32, 1.35, 1] })
-  sign(shops[i % shops.length], at(0, 3.55, 4.64), yaw, 6.4, 0.81)
+  const hotel = b.x === 23 && b.z === 44
+  const fifth = b.x === 24 && b.z === 57
+  const name = hotel ? 'THE EVERGREEN HOTEL' : b.x === 40 && b.z === -23 ? 'PINE & POST MART' : shops[i % shops.length]
+  sign(name, at(0, 3.55, 4.64), yaw, 6.4, 0.81)
+  if (hotel || fifth) {
+    for (let tile = -3; tile <= 3; tile++)
+      box(tile * 1.72, -.04, 5.39, 1.7, .1, 1.75, '#aaaaba')
+    box(0, -.026, 6.32, 12, .08, .11, snow)
+    for (const side of [-1, 1]) {
+      box(side * 4.65, (h + 4) / 2, 4.62, .82, h - 4, .18, '#a11a37')
+      for (const edge of [-1, 1])
+        box(side * 4.65 + edge * .34, (h + 4) / 2, 4.73, .047, h - 4, .035, brass, true)
+    }
+  }
+  if (hotel) {
+    box(0, 2.99, 5.59, 3.21, .29, 2.13, '#1a473b')
+    box(0, 3.17, 5.59, 3.3, .08, 2.19, snow)
+    box(0, 2.84, 6.63, 3.21, .07, .085, brass, true)
+    for (let k = -4; k <= 4; k++) lamps.push(at(k * .36, 2.75, 6.63))
+  }
+  if (fifth) {
+    box(.5, 5.14, 6.65, .19, 1.24, 4.35, iron)
+    for (const y of [4.56, 5.72]) box(.5, y, 6.65, .22, .055, 4.35, brass, true)
+    for (const side of [-1, 1])
+      sign('FIFTH AVENUE', at(.5 + side * .105, 5.14, 6.65), side > 0 ? 0 : Math.PI, 4.22, 1.02)
+  }
   for (let j = 0; j < 23; j++) lamps.push(at((j - 11) * 0.49, 2.93, 5.53))
   // Iron fire escapes and rooftop water tanks, visible from both street and hill.
-  if (i % 2 === 0)
+  if (i % 2 === 0 && !fifth)
     for (let floor = 0; floor < 3; floor++) {
       const v = 4.3 + (floor * (h - 4)) / 4
       box(0, v, 5, 5.8, 0.16, 1.2, iron)

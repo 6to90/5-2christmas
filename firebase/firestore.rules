@@ -1,0 +1,75 @@
+rules_version = '2';
+// Spark-only design: Firestore holds slow data (profiles, chat, reports, votes, letters). Movement/hits never touch it.
+// Server-verified data (results, rankings, schedule, award results) is written by the game server with Admin credentials,
+// which bypass these rules; clients can only read it.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isStaff() { return signedIn() && request.auth.token.role in ['SUPER_ADMIN', 'OPERATOR']; }
+    function ownKeys(keys) { return request.resource.data.keys().hasOnly(keys); }
+    function state() { return get(/databases/$(database)/documents/festival/state).data; }
+
+    match /festival/{doc} { allow read: if signedIn(); allow write: if false; }
+    match /results/{doc} { allow read: if signedIn(); allow write: if false; }
+    match /rankings/{doc} { allow read: if signedIn(); allow write: if false; }
+
+    match /profiles/{uid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid && ownKeys(['name', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 20
+        && request.resource.data.updatedAt == request.time;
+      allow update: if signedIn() && request.auth.uid == uid && ownKeys(['name', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 20
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Chat: append-only, author-bound, short, timestamped by the server. Moderators delete.
+    match /chat/{message} {
+      allow read: if signedIn();
+      allow create: if signedIn() && ownKeys(['author', 'text', 'channel', 'createdAt'])
+        && request.resource.data.author == request.auth.uid
+        && request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 140
+        && request.resource.data.channel == 'all'
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isStaff();
+    }
+    match /blocks/{uid}/blocked/{target} {
+      allow read, write: if signedIn() && request.auth.uid == uid && target != uid;
+    }
+    match /reports/{report} {
+      allow create: if signedIn() && ownKeys(['reporter', 'target', 'messageId', 'createdAt'])
+        && request.resource.data.reporter == request.auth.uid && request.resource.data.target != request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow read, delete: if isStaff();
+      allow update: if false;
+    }
+
+    // Votes: document id is "<category>_<uid>", create-only => exactly one vote per category and voter, no edits after close.
+    match /votes/{voteId} {
+      allow create: if signedIn() && ownKeys(['voter', 'category', 'candidate'])
+        && voteId == string(request.resource.data.category) + '_' + request.auth.uid
+        && request.resource.data.voter == request.auth.uid
+        && request.resource.data.category is int && request.resource.data.category >= 0 && request.resource.data.category <= 7
+        && request.resource.data.candidate is string && request.resource.data.candidate != request.auth.uid
+        && state().voting == 'open';
+      allow read: if signedIn() && resource.data.voter == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Letters: authors manage their own drafts; readers only see a letter after release (or if they are the recipient of a released one).
+    match /letters/{letter} {
+      allow create: if signedIn() && ownKeys(['author', 'recipient', 'message', 'icon', 'color', 'createdAt'])
+        && request.resource.data.author == request.auth.uid
+        && request.resource.data.message is string && request.resource.data.message.size() >= 1 && request.resource.data.message.size() <= 500
+        && request.resource.data.createdAt == request.time && !state().unlocked;
+      allow update: if signedIn() && resource.data.author == request.auth.uid && ownKeys(['author', 'recipient', 'message', 'icon', 'color', 'createdAt'])
+        && request.resource.data.author == resource.data.author && request.resource.data.recipient == resource.data.recipient
+        && request.resource.data.message.size() <= 500 && !state().unlocked;
+      allow read: if signedIn() && (resource.data.author == request.auth.uid
+        || (state().unlocked && (resource.data.recipient == '' || resource.data.recipient == request.auth.uid)));
+      allow delete: if false;
+    }
+  }
+}

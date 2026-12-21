@@ -1,10 +1,12 @@
 'use client'
 import { useStaticRange } from './Instanced'
 import { input } from './input'
+import { coaches, occupiedSeat, seats, trainPhase } from './train'
 import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import {
+  ornamentColors as ORN_COLS,
   rooms, awards, sweets, type Records, HALL, HALL_BOOTHS, HALL_INFO, HALL_STAGE, HALL_WALLS, INTERACTIONS, LETTER_DESKS, ORNAMENTS, RAIL_LEN, SIGNS, STATION, TRAIN,
   height, railAt, tables, trainPose, updateTrain, TRAIN_STOP, type SignDef,
 } from './world'
@@ -39,7 +41,7 @@ const Std = ({ c, r = 0.85, m = 0, e, ei = 1 }: { c?: string; r?: number; m?: nu
   <meshStandardMaterial color={c} roughness={r} metalness={m} emissive={e} emissiveIntensity={e ? ei : 0} />
 )
 /** Plain static box mesh. */
-const B = ({ p, s, c, e, ei = 1, cast = false, ry = 0, rx = 0, rz = 0, r = 0.85, m = 0 }: { p: V3; s: V3; c: string; e?: string; ei?: number; cast?: boolean; ry?: number; rx?: number; rz?: number; r?: number; m?: number }) => (
+export const B = ({ p, s, c, e, ei = 1, cast = false, ry = 0, rx = 0, rz = 0, r = 0.85, m = 0 }: { p: V3; s: V3; c: string; e?: string; ei?: number; cast?: boolean; ry?: number; rx?: number; rz?: number; r?: number; m?: number }) => (
   <mesh position={p} rotation={[rx, ry, rz]} scale={s} castShadow={cast} receiveShadow>{box}<Std c={c} e={e} ei={ei} r={r} m={m} /></mesh>
 )
 
@@ -66,7 +68,7 @@ export function label(d: Pick<SignDef, 'text' | 'sub' | 'color' | 'w' | 'h'>) {
   return t
 }
 /** Board whose local +z is its front. `post` = freestanding on two posts at terrain height; otherwise `y` is the board centre. */
-function Sign({ s, post = false, y = 0, both = false }: { s: Omit<SignDef, 'id'> & { id?: string }; post?: boolean; y?: number; both?: boolean }) {
+export function Sign({ s, post = false, y = 0, both = false }: { s: Omit<SignDef, 'id'> & { id?: string }; post?: boolean; y?: number; both?: boolean }) {
   const tex = useMemo(() => label(s), [s])
   const y0 = post ? height(s.x, s.z) : 0, up = post ? 1.1 + s.h / 2 : 0
   return (
@@ -158,28 +160,110 @@ function Locomotive() {
     </group>
   )
 }
-const CAR_COLORS = ['#2f5b46', '#8a2f2f', '#c9b48e']
+const CAR_COLORS = ['#216044', '#842b3f', '#224363']
 function Car({ i }: { i: number }) {
-  const lights = useMemo<P[]>(() => Array.from({ length: 12 }, (_, k) => ({ p: [k % 2 ? 1.3 : -1.3, 3.5, -2.75 + (k >> 1) * 1.1], s: 0.1, c: LIGHT_COLS[(k + i) % 5] })), [i])
+  const doors = useRef<THREE.Group>(null!)
+  const lamps = useRef<THREE.InstancedMesh>(null!)
+  const { shell, glass, lights, places, available, occupied } = useMemo(() => {
+    const exterior = CAR_COLORS[i], fabric = ['#ad3343', '#185b4a', '#287584'][i]
+    const gold = '#dbad56', wood = '#5b3527'
+    const shell: P[] = [
+      { p: [0, .85, 0], s: [2.8, .3, 6.1], c: '#17171b' },
+      { p: [0, 1.04, 0], s: [2.96, .08, 6.2], c: wood },
+      { p: [0, 1.09, 0], s: [1, .02, 6.2], c: '#9f243b' },
+      { p: [0, 3.84, 0], s: [3.12, .18, 6.24], c: '#f1f5ff' },
+      { p: [0, 3.7, 0], s: [2.92, .1, 6.16], c: '#edd5ac' },
+    ]
+    const glass: P[] = [], lights: P[] = []
+    const places = seats.filter(s => s.car === i + 1)
+    for (const side of [-1, 1]) {
+      const x = side * 1.44
+      shell.push(
+        { p: [side * .46, 1.105, 0], s: [.045, .01, 6.16], c: gold },
+        { p: [x, 3.5, 0], s: [.12, .5, 6.16], c: exterior },
+        { p: [x, 3.46, 0], s: [.14, .065, 6.16], c: gold },
+      )
+      for (let k = -6; k <= 6; k++) lights.push({
+        p: [side * 1.34, 3.22 - (k % 2 === 0 ? 0 : .1), k * .48], s: .055, c: LIGHT_COLS[(k + 6 + i) % 5],
+      })
+      for (const z of side === -1 ? [-1.81, 1.81] : [0]) {
+        const len = z ? 2.54 : 6.16, sill = i === 2 ? 1.37 : 1.79
+        shell.push(
+          { p: [x, (1.08 + sill) / 2, z], s: [.12, sill - 1.08, len], c: exterior },
+          { p: [x, sill, z], s: [.17, .065, len], c: gold },
+        )
+        glass.push({ p: [x, (sill + 3.25) / 2, z], s: [.02, 3.25 - sill, len] })
+      }
+      for (const z of [-3.02, -.54, .54, 3.02])
+        shell.push({ p: [x, 2.28, z], s: [.145, 2.4, .09], c: wood })
+      if (i === 1) for (const z of [-1.75, 1.75]) shell.push(
+        { p: [side * 1.25, 1.87, z], s: [.34, .065, .52], c: gold },
+        { p: [side * 1.25, 1.49, z], s: [.07, .74, .07], c: wood },
+      )
+      const end = side * 3.03
+      const gangway = (i > 0 && side === 1) || (i < 2 && side === -1)
+      for (const x of [-1.02, 1.02])
+        shell.push({ p: [x, 2.365, end], s: [.86, 2.57, .14], c: exterior })
+      shell.push({ p: [0, 3.4, end], s: [1.2, .5, .14], c: wood })
+      if (gangway) {
+        for (const y of [1.04, 3.22])
+          shell.push({ p: [0, y, side * 3.3], s: [1.24, .08, .74], c: '#473836' })
+        for (const x of [-.61, .61])
+          shell.push({ p: [x, 2.14, side * 3.3], s: [.06, 2.18, .74], c: '#463c41' })
+      } else {
+        shell.push({ p: [0, 1.46, end], s: [1.18, .76, .14], c: exterior })
+        glass.push({ p: [0, 2.49, end], s: [1.18, 1.3, .03] })
+      }
+    }
+    for (const { x, z } of places) shell.push(
+      { p: [x, 1.29, z], s: [.68, .42, .5], c: wood },
+      { p: [x, 1.51, z], s: [.78, .12, .56], c: fabric },
+      { p: [x, 1.86, z - .28], s: [.78, .74, .1], c: fabric },
+      { p: [x, 2.16, z - .28], s: [.8, .14, .12], c: '#f7e7ba' },
+    )
+    for (const z of [-2, 0, 2]) lights.push({ p: [0, 3.6, z], s: [.26, .08, .26], c: '#ffe6a6' })
+    return { shell, glass, lights, places, available: new THREE.Color('#67ef9e'), occupied: new THREE.Color('#ff7357') }
+  }, [i])
+  useLayoutEffect(() => {
+    const matrix = new THREE.Matrix4()
+    places.forEach(({ x, z }, index) => {
+      lamps.current.setMatrixAt(index, matrix.makeTranslation(x * .64, 2.28, z - .28))
+      lamps.current.setColorAt(index, available)
+    })
+    lamps.current.instanceMatrix.needsUpdate = true
+    lamps.current.computeBoundingSphere()
+  }, [places, available])
+  const frame = useRef(-1)
+  useFrame((_, dt) => {
+    const now = input.festival ? input.festival.now + performance.now() - input.festivalAt : 0
+    const phase = trainPhase(now)
+    const open = input.train === TRAIN_STOP && (phase === 'DOORS_OPEN' || phase === 'BOARDING')
+    doors.current.position.z = THREE.MathUtils.damp(doors.current.position.z, open ? 1.12 : 0, 15, dt)
+    if (frame.current === input.trainTime) return
+    frame.current = input.trainTime
+    places.forEach((_, index) => lamps.current.setColorAt(index, available))
+    for (const p of input.poses.values()) if (p.state === 'ride') {
+      const seat = occupiedSeat(p, input.train)
+      if (seat && seat.car === i + 1) lamps.current.setColorAt(seat.id - places[0].id, occupied)
+    }
+    lamps.current.instanceColor!.needsUpdate = true
+  })
   return (
     <group>
-      <B p={[0, 0.85, 0]} s={[2.3, 0.3, 6.1]} c="#17171b" cast />
-      <B p={[0, 1.21, 0]} s={[2.5, 0.42, 5.8]} c={CAR_COLORS[i % 3]} cast />
-      <B p={[0, 1.35, 0]} s={[2.54, 0.12, 5.9]} c="#c9a24a" m={0.5} r={0.4} />
-      <B p={[0, 3.4, 0]} s={[2.8, 0.2, 6.3]} c="#f1f5ff" cast />
-      <B p={[0, 3.25, 0]} s={[2.6, 0.12, 6.1]} c="#3a2a22" />
-      {[-1.24, 1.24].map(x => <group key={x}>
-        <B p={[x, 1.73, 0]} s={[0.13, 0.62, 5.8]} c={CAR_COLORS[i % 3]} />
-        {[-2.8, -1.4, 0, 1.4, 2.8].map(z => <B key={z} p={[x, 2.64, z]} s={[0.14, 1.4, 0.13]} c={CAR_COLORS[i % 3]} />)}
-        <mesh position={[x, 2.55, 0]} scale={[0.025, 1.16, 5.55]}>
-          {box}<meshStandardMaterial color="#f6cf8d" transparent opacity={0.19} depthWrite={false} />
-        </mesh>
-      </group>)}
-      {[-1.9, 1.9].map((z) => <mesh key={z} position={[0, 0.5, z]} rotation-z={Math.PI / 2} scale={[0.45, 2.5, 0.45]}>{WHEEL}<Std c="#2a2a30" r={0.5} m={0.3} /></mesh>)}
-      <mesh position={[0, 2.4, 3.0]}><torusGeometry args={[0.5, 0.13, 8, 18]} /><Std c="#2f7d4a" /></mesh>
-      <mesh position={[0, 2.4, -3.0]}><torusGeometry args={[0.5, 0.13, 8, 18]} /><Std c="#2f7d4a" /></mesh>
-      <B p={[0, 0.74, 3.29]} s={[0.38, 0.2, 0.72]} c="#35343c" />
+      <Inst items={shell} cast>{box}<Std e="#c67733" ei={.065} /></Inst>
+      <Inst items={glass}>{box}<meshStandardMaterial color="#aad8ff" transparent opacity={.11} depthWrite={false} /></Inst>
       <Inst items={lights}><sphereGeometry args={[1, 8, 6]} /><meshBasicMaterial toneMapped={false} /></Inst>
+      <instancedMesh ref={lamps} args={[undefined, undefined, places.length]}>
+        <sphereGeometry args={[.05, 8, 6]} /><meshBasicMaterial toneMapped={false} />
+      </instancedMesh>
+      <group ref={doors}>
+        <B p={[-1.53, 2.16, 0]} s={[.055, 2.16, 1.08]} c={CAR_COLORS[i]} />
+        <B p={[-1.57, 2.07, -.36]} s={[.05, .47, .065]} c="#edc169" />
+      </group>
+      {[-1.9, 1.9].map(z => <mesh key={z} position={[0, .5, z]} rotation-z={Math.PI / 2} scale={[.45, 2.5, .45]}>{WHEEL}<Std c="#2a2a30" r={.5} m={.3} /></mesh>)}
+      {[-1, 1].map(side => <Sign key={side} y={3.4} s={{ x: 0, z: side * 2.94, yaw: side === 1 ? Math.PI : 0,
+        text: (i + 1) + '호차 · ' + coaches[i], sub: '다음 역   익스프레스 역', w: 1.7, h: .48, color: CAR_COLORS[i] }} />)}
+      <Sign y={3.5} s={{ x: -1.53, z: 0, yaw: -Math.PI / 2, text: (i + 1) + '   CHRISTMAS EXPRESS', w: 2.55, h: .45, color: CAR_COLORS[i] }} />
     </group>
   )
 }
@@ -193,7 +277,7 @@ function Train() {
       const g = units.current[i], p = trainPose[i]
       g.position.set(p.x, 0.2, p.z); g.rotation.y = p.yaw
     }
-  })
+  }, -3)
   return (
     <>
       {TRAIN.units.map((_, i) => (
@@ -320,7 +404,6 @@ function Hall({records}:{records:Records}) {
 }
 
 // ---------- tree slots, desks, cafe tables, stall signs, markers ----------
-const ORN_COLS = ['#c0392b', '#d4a017', '#2e6fd1', '#e8ecf5', '#2f9e5b']
 function Ornaments() {
   const items = useMemo<P[]>(() => ORNAMENTS.map((o, i) => ({ p: [o.x, o.y, o.z], s: 0.36, c: ORN_COLS[i % 5] })), [])
   const caps = useMemo<P[]>(() => ORNAMENTS.map((o) => ({ p: [o.x, o.y + 0.38, o.z], s: [0.08, 0.14, 0.08] })), [])
@@ -387,7 +470,7 @@ export function Landmarks({records,open,found}:{records:Records;found:number[];o
       {records.letters.map(l=>{
         const o=ORNAMENTS[l.id-1]
         return <mesh key={l.id} position={[o.x,o.y,o.z]} onClick={e=>{e.stopPropagation(); open(l.id)}}>
-          <sphereGeometry args={[.52,16,12]}/><meshStandardMaterial color={ORN_COLS[l.icon]} emissive={ORN_COLS[l.icon]} emissiveIntensity={1.6}/>
+          <sphereGeometry args={[.52,16,12]}/><meshStandardMaterial color={ORN_COLS[l.color]} emissive={ORN_COLS[l.color]} emissiveIntensity={1.6}/>
         </mesh>
       })}
       <Desks />
