@@ -209,7 +209,7 @@ test('temporary SQLite restart and full station ride', { timeout: 90000 }, async
   await until(() => state.state === 'idle' && state.z === -48, 30000)
 })
 
-test('invalid payloads, rate limits and session lifetime', async (t) => {
+test('invalid payloads, rate limits and sessions', async (t) => {
   const { origin, stop } = await launch(3190, ':memory:', 5000)
   t.after(stop)
   const post = (body) =>
@@ -234,10 +234,7 @@ test('invalid payloads, rate limits and session lifetime', async (t) => {
   const burst = await open()
   for (let i = 0; i < 45; i++) burst.send('{}')
   assert.equal((await once(burst, 'close'))[0], 1008)
-  const expired = await open()
-  const closed = once(expired, 'close')
   for (let i = 0; i < 87; i++) await post('{}')
   assert.equal((await post('{}')).status, 429)
-  assert.equal((await closed)[0], 4003)
-  assert.equal(await (await fetch(origin + '/session', { headers: { cookie } })).json(), null)
+  assert.equal((await fetch(origin + '/session', { headers: { cookie } })).ok, true)
 })

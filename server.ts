@@ -45,10 +45,9 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 const token = () => randomBytes(32).toString('base64url')
 const spawns = getSpawns()
 process.umask(0o077)
-const until = Date.parse(process.env.GAME_UNTIL || '') || (dev ? Date.now() + 86400000 : 0)
 const dbPath = process.env.GAME_DB || (dev ? '.private/dev.sqlite' : '')
-if (!dbPath || !until)
-  throw Error('Check GAME_DB and GAME_UNTIL')
+if (!dbPath)
+  throw Error('Check GAME_DB')
 const adminCode = process.env.GAME_ADMIN_CODE
 const adminInvite = adminCode ? hash(adminCode) : null
 const adminName = process.env.GAME_ADMIN_NAME?.normalize('NFKC').trim().replace(/ +/g, ' ')
@@ -61,7 +60,7 @@ function session(req: IncomingMessage) {
     ?.split(/;\s*/)
     .find((v) => v.startsWith(cookie + '='))
     ?.slice(cookie.length + 1)
-  if (!raw || Date.now() >= until) return
+  if (!raw) return
   const row = db
     .prepare('SELECT id,name,expires,invite FROM people WHERE session=? AND expires>?')
     .get(hash(raw), Date.now())
@@ -69,7 +68,7 @@ function session(req: IncomingMessage) {
     return {
       id: Number(row.id),
       name: String(row.name),
-      expires: Math.min(until, Number(row.expires)),
+      expires: Number(row.expires),
       admin: row.invite === adminInvite || (adminName ? String(row.name) === adminName : false),
     }
 }
@@ -111,12 +110,10 @@ const server = createServer(async (req, res) => {
     const name = typeof body?.name === 'string' ? body.name.normalize('NFKC').trim().replace(/ +/g, ' ') : ''
     if (!valid(name, 20) || !/^[\p{L}\p{N}_ -]+$/u.test(name))
       return reply(400, '닉네임은 글자, 숫자, 공백, _ 또는 -로 20자까지 입력해 주세요.')
-    if (Date.now() >= until)
-      return reply(403, '입장 시간이 만료되었습니다.')
     const suppliedCode = typeof body.code === 'string' ? body.code.trim() : ''
     const invite = adminCode && suppliedCode === adminCode ? adminInvite! : hash(token())
     const secret = token(),
-      expires = Math.min(until, Date.now() + 7 * 86400000)
+      expires = Date.now() + 7 * 86400000
     const result = db
       .prepare('INSERT OR IGNORE INTO people(name,invite,session,expires) VALUES(?,?,?,?)')
       .run(name, invite, hash(secret), expires)
