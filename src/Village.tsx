@@ -48,7 +48,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
   const captureRef = useRef<(() => void) | null>(null)
   const socket = useRef<WebSocket | null>(null)
   const modal = useRef<HTMLDialogElement>(null)
-  const [status, setStatus] = useState('연결 중…')
+  const [status, setStatus] = useState('')
   const [data, setData] = useState<Records>()
   const [festival, setFestival] = useState<FestivalView>()
   const [online, setOnline] = useState<number[]>([])
@@ -98,98 +98,112 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
       ids = '',
       lastFrame = 0
     function connect() {
-      const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/live')
-      ws.binaryType = 'arraybuffer'
-      socket.current = ws
-      lastFrame = performance.now()
-      ws.onmessage = (e) => {
-        const m = typeof e.data === 'string' ? JSON.parse(e.data) : decodeFrame(new Uint8Array(e.data))
-        if (m.error) notify(m.error)
-        if (m.ok) {
-          notify(m.ok === 'memory' || m.ok === 'letter' || m.ok === 'vote' ? '저장했습니다.' : '처리했습니다.')
-          chime()
-        }
-        if (m.sound) {
-          chime(m.sound === 'bell' ? [880, 1320] : [523, 659])
-          const snack = m.counter >= 0 ? offering(m.counter)[1] : '쿠키'
-          notify(
-            m.sound === 'bell'
-              ? '마을 종이 울렸어요!'
-              : (m.from === me.id ? '친구들에게 나눠 줬어요 · ' : '친구가 나눠 줬어요 · ') + snack,
-          )
-        }
-        if (m.records) setData(m.records)
-        if (m.vehicles) input.vehicles = m.vehicles
-        if (m.festival) {
-          input.festival = m.festival
-          input.festivalAt = performance.now()
-          setFestival(m.festival)
-        }
-        if (m.effect?.kind === 'throw') {
-          input.effects = [...input.effects.slice(-14), { ...m.effect, at: performance.now() }]
-        }
-        if (!m.poses) return
-        lastFrame = performance.now()
-        retry = 0
-        setStatus('')
-        input.train = m.train
-        input.trainTime = lastFrame
-        const poses: Pose[] = m.poses
-        input.poses = new Map(poses.map((p) => [p.id, p]))
-        const next = poses.map((p) => p.id)
-        if (next.join() !== ids) {
-          ids = next.join()
-          setOnline(next)
-        }
-        const p = input.poses.get(me.id)
-        if (!p) return
-        const { index, distance } = nearest(p.x, p.z)
-        const counter = counterAt(p.x, p.z)
-        const plaza = Math.hypot(p.x, p.z) < 30
-        const desk = INTERACTIONS.LetterWritingInteraction.some((d) => Math.hypot(d.x - p.x, d.z - p.z) <= d.r)
-        setArea(plaza ? 0 : index)
-        const nearbyVehicle = input.vehicles.find(v => !v.driver && Math.hypot(p.x - v.x, p.z - v.z) <= 5)
-        setAction(
-          p.state === 'ride'
-            ? '열차 하차'
-            : p.state === 'wait'
-              ? '열차 대기 취소'
-              : p.state === 'drive'
-                ? '차량 하차'
-                : Math.hypot(p.x - wallSpot.x, p.z - wallSpot.z) < 4
-                  ? '메시지 월'
-                : nearbyVehicle
-                  ? vehicleKinds[nearbyVehicle.kind].label + ' 탑승'
-              : desk
-                ? '편지 쓰기'
-                : counter >= 0
-                  ? offering(counter)[1] + ' 나누기'
-                  : plaza
-                    ? '소원 트리'
-                    : distance < (index === 5 ? 3.9 : index === 7 ? 18 : 10)
-                      ? places[index].action
-                      : '',
-        )
-      }
-      ws.onclose = async (e) => {
-        if (stopped) return
-        resetInput()
-        if (e.code === 4001) {
-          setStatus('다른 창에서 접속했습니다.')
-          return
-        }
-        setStatus('재연결 중…')
+      void (async () => {
         try {
           const response = await fetch('/session', { cache: 'no-store', signal: AbortSignal.timeout(4000) })
-          if (response.ok && !(await response.json())) {
+          if (!response.ok) throw Error('WebSocket 티켓 요청 실패: ' + response.status)
+          const current = await response.json()
+          if (!current?.ticket) {
             location.reload()
             return
           }
-        } catch {
-          // Retry the socket when the session endpoint is temporarily unreachable.
+          if (stopped) return
+          const socketOrigin = (process.env.GAME_SERVER_ORIGIN || location.origin).replace(/^http/, 'ws')
+          const ws = new WebSocket(socketOrigin + '/live?ticket=' + encodeURIComponent(current.ticket))
+          ws.binaryType = 'arraybuffer'
+          socket.current = ws
+          lastFrame = performance.now()
+          ws.onopen = () => {
+            retry = 0
+            setStatus('')
+          }
+          ws.onmessage = (e) => {
+            const m = typeof e.data === 'string' ? JSON.parse(e.data) : decodeFrame(new Uint8Array(e.data))
+            if (m.error) notify(m.error)
+            if (m.ok) {
+              notify(m.ok === 'memory' || m.ok === 'letter' || m.ok === 'vote' ? '저장했습니다.' : '처리했습니다.')
+              chime()
+            }
+            if (m.sound) {
+              chime(m.sound === 'bell' ? [880, 1320] : [523, 659])
+              const snack = m.counter >= 0 ? offering(m.counter)[1] : '쿠키'
+              notify(
+                m.sound === 'bell'
+                  ? '마을 종이 울렸어요!'
+                  : (m.from === me.id ? '친구들에게 나눠 줬어요 · ' : '친구가 나눠 줬어요 · ') + snack,
+              )
+            }
+            if (m.records) setData(m.records)
+            if (m.vehicles) input.vehicles = m.vehicles
+            if (m.festival) {
+              input.festival = m.festival
+              input.festivalAt = performance.now()
+              setFestival(m.festival)
+            }
+            if (m.effect?.kind === 'throw') {
+              input.effects = [...input.effects.slice(-14), { ...m.effect, at: performance.now() }]
+            }
+            if (!m.poses) return
+            lastFrame = performance.now()
+            retry = 0
+            setStatus('')
+            input.train = m.train
+            input.trainTime = lastFrame
+            const poses: Pose[] = m.poses
+            input.poses = new Map(poses.map((p) => [p.id, p]))
+            const next = poses.map((p) => p.id)
+            if (next.join() !== ids) {
+              ids = next.join()
+              setOnline(next)
+            }
+            const p = input.poses.get(me.id)
+            if (!p) return
+            const { index, distance } = nearest(p.x, p.z)
+            const counter = counterAt(p.x, p.z)
+            const plaza = Math.hypot(p.x, p.z) < 30
+            const desk = INTERACTIONS.LetterWritingInteraction.some((d) => Math.hypot(d.x - p.x, d.z - p.z) <= d.r)
+            setArea(plaza ? 0 : index)
+            const nearbyVehicle = input.vehicles.find(v => !v.driver && Math.hypot(p.x - v.x, p.z - v.z) <= 5)
+            setAction(
+              p.state === 'ride'
+                ? '열차 하차'
+                : p.state === 'wait'
+                  ? '열차 대기 취소'
+                  : p.state === 'drive'
+                    ? '차량 하차'
+                    : Math.hypot(p.x - wallSpot.x, p.z - wallSpot.z) < 4
+                      ? '메시지 월'
+                    : nearbyVehicle
+                      ? vehicleKinds[nearbyVehicle.kind].label + ' 탑승'
+                  : desk
+                    ? '편지 쓰기'
+                    : counter >= 0
+                      ? offering(counter)[1] + ' 나누기'
+                      : plaza
+                        ? '소원 트리'
+                        : distance < (index === 5 ? 3.9 : index === 7 ? 18 : 10)
+                          ? places[index].action
+                          : '',
+            )
+          }
+          ws.onclose = (e) => {
+            if (stopped) return
+            resetInput()
+            if (e.code === 4001) {
+              setStatus('다른 창에서 접속했습니다.')
+              return
+            }
+            setStatus('')
+            if (!stopped) timer = window.setTimeout(connect, Math.min(3000, 300 * 2 ** retry++))
+          }
+        } catch (error) {
+          if (!stopped) {
+            console.error('맵 서버 연결 실패', error)
+            setStatus('맵 서버 연결 실패 · 재시도 중…')
+            timer = window.setTimeout(connect, Math.min(3000, 300 * 2 ** retry++))
+          }
         }
-        if (!stopped) timer = window.setTimeout(connect, Math.min(5000, 500 * 2 ** retry++))
-      }
+      })()
     }
     connect()
     let moving = false

@@ -22,7 +22,7 @@ Playwright에 맞는 Chromium이 필요하다. 설치된 실행 파일을 사용
 
 - [ ] 기존 모델 라이선스, 공개 기록과 투표 방식, 보관 및 폐기 방침을 확인한다.
 - [ ] HTTPS 도메인과 WebSocket Upgrade를 지원하는 단일 장기 실행 서버, 영속 디스크와 백업 장소를 정한다.
-- [ ] 비밀 저장소에서 GAME_ORIGIN에 경로와 끝 슬래시 없는 HTTPS 원점을 지정한다. GAME_UNTIL은 시차가 포함된 ISO 8601 종료 시각으로 설정한다. GAME_DB는 정적 파일 경로 밖의 쓰기 가능한 영속 파일 절대 경로로 정한다.
+- [ ] 비밀 저장소에서 GAME_ORIGIN에 경로와 끝 슬래시 없는 HTTPS 원점을 지정한다. 입장은 별도 종료 시각 제한 없이 계속 가능하다. GAME_DB는 정적 파일 경로 밖의 쓰기 가능한 영속 파일 절대 경로로 정한다.
 - [ ] GAME_CODES에는 참가자별로 독립 생성한 32바이트 난수의 base64url 문자열을 쉼표로 구분해 최대 40개 넣는다. 학생 26명과 별도 운영자에게 코드를 하나씩 배정하면 27개가 필요하다. GAME_ADMIN_CODE에 그중 운영자에게 배정한 코드를 지정한다. NEXT_PUBLIC_ 접두사는 금지한다. 초대와 쿠키는 로그에 남기지 않는다. 분실 재발급 절차를 실제 행사 전에 정한다.
 - [ ] 빌드 후 npm start를 사용한다. PORT 기본값은 3000이다. 같은 호스트의 프록시에서 127.0.0.1로 요청을 넘기고 /live 연결, /session 쿠키 및 캐시 제외를 검사한다.
 - [ ] 별도의 리허설 DB와 코드로 행사장 Wi-Fi, PC와 iOS 및 Android 26대에서 이동, 제출, 재접속, 세션 만료와 재시작을 점검한다.
@@ -33,7 +33,7 @@ Playwright에 맞는 Chromium이 필요하다. 설치된 실행 파일을 사용
 
 ## Vercel 주소에서 게임 서버 연결
 
-Vercel 운영 환경의 `GAME_SERVER_ORIGIN`을 장기 실행 Node 서버의 HTTPS 원점으로 설정하고 다시 배포한다. 프런트엔드는 같은 도메인의 `/session`과 `/live` 요청을 그 서버로 전달한다. 백엔드의 `GAME_ORIGIN`은 참가자가 여는 Vercel 운영 주소로 지정한다.
+Vercel 운영 환경의 `GAME_SERVER_ORIGIN`을 장기 실행 Node 서버의 HTTPS 원점으로 설정하고 다시 배포한다. `/session`은 Vercel이 서버로 프록시하고, 브라우저는 일회용 티켓을 받아 `GAME_SERVER_ORIGIN`의 `/live`에 WebSocket으로 직접 연결한다. 백엔드의 `GAME_ORIGIN`은 참가자가 여는 Vercel 운영 주소로 지정한다.
 
 Node 서버에서 `npm run build` 후 `npm start`를 실행한다. 포트에 직접 연결하는 호스팅 서비스에서만 `GAME_HOST=0.0.0.0`으로 지정한다. `GAME_DB`에는 서비스의 영속 디스크 경로를 사용하고 초대 코드는 백엔드의 비밀 저장소에 넣는다.
 

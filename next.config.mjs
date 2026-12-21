@@ -1,6 +1,9 @@
 export default {
   reactStrictMode: false,
   devIndicators: false,
+  env: {
+    GAME_SERVER_ORIGIN: process.env.GAME_SERVER_ORIGIN || '',
+  },
   async rewrites() {
     const backend = process.env.GAME_SERVER_ORIGIN
     if (!backend) return []

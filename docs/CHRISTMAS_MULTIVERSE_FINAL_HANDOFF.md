@@ -66,7 +66,7 @@ npm audit --omit=dev --audit-level=high
 ## 운영·인수인계
 
 1. 공개용 에셋은 [에셋 목록](ASSET_REGISTER.md)을 보고 사용권을 확인한다. 승인된 HTTPS 도메인과 영속 디스크가 있는 장기 실행형 Node 서버를 준비한다. 사용자 데이터 보관과 삭제 담당자도 정한다.
-2. 운영 비밀 저장소에 `GAME_ORIGIN`, `GAME_UNTIL`, `GAME_DB`, `GAME_CODES`, `GAME_ADMIN_CODE`를 설정한다. `GAME_ORIGIN`은 경로 없는 HTTPS 주소다. 빌드한 뒤 `npm start`를 사용한다. 같은 호스트의 프록시가 서버의 루프백 포트에 연결하고 `/live` Upgrade를 전달해야 한다. DB는 정적 파일 경로 밖의 전용 영속 볼륨에 둔다.
+2. 운영 비밀 저장소에 `GAME_ORIGIN`, `GAME_DB`, `GAME_CODES`, `GAME_ADMIN_CODE`를 설정한다. `GAME_ORIGIN`은 경로 없는 HTTPS 주소다. 입장은 별도 종료 시각 제한 없이 계속 가능하다. 빌드한 뒤 `npm start`를 사용한다. DB는 정적 파일 경로 밖의 전용 영속 볼륨에 둔다. Vercel 프런트엔드는 `GAME_SERVER_ORIGIN`으로 `/session`을 프록시하고 일회용 티켓 인증으로 Railway의 `/live`에 직접 연결한다.
 3. 옛 DB를 복사해 `src/database.ts` 마이그레이션 전후의 사용자·편지·투표 행 수 및 `foreign_key_check`를 비교한다. WAL을 쓰는 운영 DB는 SQLite 온라인 백업이나 일관된 정지 스냅샷으로 백업한다. 예시 명령과 프록시 점검은 [출시 체크리스트](RELEASE_CHECKLIST.md)를 따른다.
 4. **Claude Code 인수인계**에서는 현재 변경분을 보존하고 테스트부터 재실행한다. `tests/festival-live.test.mjs`를 기준으로 차량 동기화를 확인한다. `tests/avenue.spec.mjs`의 가상 세션을 참고해 행사장 26대에서 동시 접속과 프레임을 기록한다.
 5. `src/festival-server.ts`와 `src/FestivalScene.tsx`의 눈싸움 조준·팀전, 레이스 두 바퀴, 시상식 여덟 부문·동점·피날레를 브라우저에서 연속 리허설한다. `src/world.ts`의 학교·외곽과 `src/FestivalScene.tsx` 무대를 보강할 때 `tests/capacity.test.mjs` 및 `tests/festival.test.mjs`로 착지와 충돌을 확인한다.

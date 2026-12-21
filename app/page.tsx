@@ -59,24 +59,11 @@ export default function Page() {
             required
           />
         </label>
-        <label>
-          초대 코드
-          <input
-            name="code"
-            type="password"
-            maxLength={100}
-            autoComplete="off"
-            placeholder="개인 초대 코드 입력"
-            required
-          />
-        </label>
         {error && <p role="alert">{error}</p>}
         <button className="gold" disabled={busy}>
           {busy ? '입장 확인 중…' : '마을 입장하기　→'}
         </button>
         <small>
-          초대 코드는 한 번만 사용할 수 있어요.
-          <br />
           다시 올 때는 같은 브라우저로 접속해 주세요.
         </small>
       </form>

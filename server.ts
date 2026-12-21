@@ -6,7 +6,6 @@ import next from 'next'
 import { createServer, type IncomingMessage } from 'node:http'
 import { randomBytes, createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { appendFileSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
   arrival,
@@ -46,40 +45,12 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 const token = () => randomBytes(32).toString('base64url')
 const spawns = getSpawns()
 process.umask(0o077)
-if (dev && !process.env.GAME_DB) {
-  mkdirSync('.private', { recursive: true })
-  if (!process.env.GAME_CODES) {
-    const path = '.private/dev-invites.txt'
-    try {
-      writeFileSync(path, spawns.map(() => token()).join('\n'), { flag: 'wx' })
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
-    }
-    const codes = readFileSync(path, 'utf8').trim().split(/\r?\n/)
-    if (codes.length === 26 && spawns.length > 26) {
-      const extra = spawns.slice(26).map(() => token())
-      appendFileSync(path, '\n' + extra.join('\n'))
-      codes.push(...extra)
-    }
-    process.env.GAME_CODES = codes.join(',')
-    console.info('Local development invitations in', path)
-  }
-}
-const codes = (process.env.GAME_CODES || '').split(',')
-const until = Date.parse(process.env.GAME_UNTIL || '') || (dev ? Date.now() + 86400000 : 0)
 const dbPath = process.env.GAME_DB || (dev ? '.private/dev.sqlite' : '')
-if (
-  !dbPath ||
-  !until ||
-  codes.length > spawns.length ||
-  new Set(codes).size !== codes.length ||
-  codes.some((c) => !/^[\w-]{16,100}$/.test(c))
-)
-  throw Error('Check GAME_DB, GAME_UNTIL and GAME_CODES')
-const invites = new Set(codes.map(hash))
+if (!dbPath)
+  throw Error('Check GAME_DB')
 const adminCode = process.env.GAME_ADMIN_CODE
-if (adminCode && !codes.includes(adminCode)) throw Error('GAME_ADMIN_CODE must match a configured invitation')
 const adminInvite = adminCode ? hash(adminCode) : null
+const adminName = process.env.GAME_ADMIN_NAME?.normalize('NFKC').trim().replace(/ +/g, ' ')
 const db = new DatabaseSync(dbPath)
 initialize(db)
 const festival = new Festival(db)
@@ -89,12 +60,27 @@ function session(req: IncomingMessage) {
     ?.split(/;\s*/)
     .find((v) => v.startsWith(cookie + '='))
     ?.slice(cookie.length + 1)
-  if (!raw || Date.now() >= until) return
+  if (!raw) return
   const row = db
     .prepare('SELECT id,name,expires,invite FROM people WHERE session=? AND expires>?')
     .get(hash(raw), Date.now())
-  if (row && invites.has(String(row.invite)))
-    return { id: Number(row.id), name: String(row.name), expires: Math.min(until, Number(row.expires)), admin: row.invite === adminInvite }
+  if (row)
+    return {
+      id: Number(row.id),
+      name: String(row.name),
+      expires: Number(row.expires),
+      admin: row.invite === adminInvite || (adminName ? String(row.name) === adminName : false),
+    }
+}
+type Session = NonNullable<ReturnType<typeof session>>
+const socketTickets = new Map<string, { session: Session; expires: number }>()
+function issueSocketTicket(session: Session) {
+  const now = Date.now()
+  for (const [ticket, value] of socketTickets) if (value.expires <= now) socketTickets.delete(ticket)
+  if (socketTickets.size >= 1000) throw Error('Too many pending socket tickets')
+  const ticket = token()
+  socketTickets.set(ticket, { session, expires: now + 30000 })
+  return ticket
 }
 const attempts = new Map<string, number>()
 setInterval(() => attempts.clear(), 60000).unref()
@@ -118,7 +104,8 @@ const server = createServer(async (req, res) => {
   try {
     if (req.method === 'GET') {
       const s = session(req)
-      return reply(200, s ? { id: s.id, name: s.name } : null)
+      if (s && limited(req, 'ticket', 120)) return reply(429, '잠시 후 다시 연결해 주세요.')
+      return reply(200, s ? { id: s.id, name: s.name, ticket: issueSocketTicket(s) } : null)
     }
     if (req.method !== 'POST' || !matchesOrigin(req) || req.headers['content-type'] !== 'application/json')
       return reply(403, '입장 요청을 확인해 주세요.')
@@ -134,11 +121,10 @@ const server = createServer(async (req, res) => {
     const name = typeof body?.name === 'string' ? body.name.normalize('NFKC').trim().replace(/ +/g, ' ') : ''
     if (!valid(name, 20) || !/^[\p{L}\p{N}_ -]+$/u.test(name))
       return reply(400, '닉네임은 글자, 숫자, 공백, _ 또는 -로 20자까지 입력해 주세요.')
-    const invite = hash(typeof body.code === 'string' ? body.code.trim() : '')
-    if (Date.now() >= until || !invites.has(invite) || db.prepare('SELECT 1 FROM people WHERE invite=?').get(invite))
-      return reply(403, '초대 코드가 잘못되었거나 이미 사용 또는 만료되었습니다.')
+    const suppliedCode = typeof body.code === 'string' ? body.code.trim() : ''
+    const invite = adminCode && suppliedCode === adminCode ? adminInvite! : hash(token())
     const secret = token(),
-      expires = Math.min(until, Date.now() + 7 * 86400000)
+      expires = Date.now() + 7 * 86400000
     const result = db
       .prepare('INSERT OR IGNORE INTO people(name,invite,session,expires) VALUES(?,?,?,?)')
       .run(name, invite, hash(secret), expires)
@@ -331,14 +317,18 @@ function receive(c: Client, m: Record<string, unknown>) {
   ws.send(JSON.stringify({ ok: type }))
 }
 server.on('upgrade', (req, socket, head) => {
-  if (req.url !== '/live') {
+  const url = new URL(req.url || '/', origin)
+  if (url.pathname !== '/live') {
     if (dev && req.url?.startsWith('/_next/')) return upgrade(req, socket, head)
     return socket.destroy()
   }
   const reject = () => socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
   if (!matchesOrigin(req) || limited(req, 'ws', 240)) return reject()
   try {
-    const s = session(req)
+    const ticket = url.searchParams.get('ticket')
+    const pending = ticket ? socketTickets.get(ticket) : undefined
+    if (ticket) socketTickets.delete(ticket)
+    const s = pending && pending.expires > Date.now() ? pending.session : ticket ? undefined : session(req)
     if (!s) return reject()
     sockets.handleUpgrade(req, socket, head, (ws) => {
       const { id, expires, admin } = s

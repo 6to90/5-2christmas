@@ -49,7 +49,6 @@ test('입장, 화면 크기, 두 접속자, 이벤트와 새로고침', async ({
           await page.screenshot({ path: info.outputPath('gate-' + width + '.png') })
         }
       await page.locator('[name=name]').fill('눈꽃' + i)
-      await page.locator('[name=code]').fill(invites[i])
       await page.getByRole('button', { name: /마을 입장/ }).click()
       await expect(page.locator('#game canvas')).toBeVisible({ timeout: 25000 })
       await expect(page.getByText('연결 중…')).toHaveCount(0)
