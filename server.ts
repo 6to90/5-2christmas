@@ -72,6 +72,16 @@ function session(req: IncomingMessage) {
       admin: row.invite === adminInvite || (adminName ? String(row.name) === adminName : false),
     }
 }
+type Session = NonNullable<ReturnType<typeof session>>
+const socketTickets = new Map<string, { session: Session; expires: number }>()
+function issueSocketTicket(session: Session) {
+  const now = Date.now()
+  for (const [ticket, value] of socketTickets) if (value.expires <= now) socketTickets.delete(ticket)
+  if (socketTickets.size >= 1000) throw Error('Too many pending socket tickets')
+  const ticket = token()
+  socketTickets.set(ticket, { session, expires: now + 30000 })
+  return ticket
+}
 const attempts = new Map<string, number>()
 setInterval(() => attempts.clear(), 60000).unref()
 function limited(req: IncomingMessage, group: string, max: number) {
@@ -94,7 +104,8 @@ const server = createServer(async (req, res) => {
   try {
     if (req.method === 'GET') {
       const s = session(req)
-      return reply(200, s ? { id: s.id, name: s.name } : null)
+      if (s && limited(req, 'ticket', 120)) return reply(429, '잠시 후 다시 연결해 주세요.')
+      return reply(200, s ? { id: s.id, name: s.name, ticket: issueSocketTicket(s) } : null)
     }
     if (req.method !== 'POST' || !matchesOrigin(req) || req.headers['content-type'] !== 'application/json')
       return reply(403, '입장 요청을 확인해 주세요.')
@@ -306,14 +317,18 @@ function receive(c: Client, m: Record<string, unknown>) {
   ws.send(JSON.stringify({ ok: type }))
 }
 server.on('upgrade', (req, socket, head) => {
-  if (req.url !== '/live') {
+  const url = new URL(req.url || '/', origin)
+  if (url.pathname !== '/live') {
     if (dev && req.url?.startsWith('/_next/')) return upgrade(req, socket, head)
     return socket.destroy()
   }
   const reject = () => socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
   if (!matchesOrigin(req) || limited(req, 'ws', 240)) return reject()
   try {
-    const s = session(req)
+    const ticket = url.searchParams.get('ticket')
+    const pending = ticket ? socketTickets.get(ticket) : undefined
+    if (ticket) socketTickets.delete(ticket)
+    const s = pending && pending.expires > Date.now() ? pending.session : ticket ? undefined : session(req)
     if (!s) return reject()
     sockets.handleUpgrade(req, socket, head, (ws) => {
       const { id, expires, admin } = s

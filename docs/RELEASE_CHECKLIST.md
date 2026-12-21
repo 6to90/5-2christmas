@@ -33,7 +33,7 @@ Playwright에 맞는 Chromium이 필요하다. 설치된 실행 파일을 사용
 
 ## Vercel 주소에서 게임 서버 연결
 
-Vercel 운영 환경의 `GAME_SERVER_ORIGIN`을 장기 실행 Node 서버의 HTTPS 원점으로 설정하고 다시 배포한다. 프런트엔드는 같은 도메인의 `/session`과 `/live` 요청을 그 서버로 전달한다. 백엔드의 `GAME_ORIGIN`은 참가자가 여는 Vercel 운영 주소로 지정한다.
+Vercel 운영 환경의 `GAME_SERVER_ORIGIN`을 장기 실행 Node 서버의 HTTPS 원점으로 설정하고 다시 배포한다. `/session`은 Vercel이 서버로 프록시하고, 브라우저는 일회용 티켓을 받아 `GAME_SERVER_ORIGIN`의 `/live`에 WebSocket으로 직접 연결한다. 백엔드의 `GAME_ORIGIN`은 참가자가 여는 Vercel 운영 주소로 지정한다.
 
 Node 서버에서 `npm run build` 후 `npm start`를 실행한다. 포트에 직접 연결하는 호스팅 서비스에서만 `GAME_HOST=0.0.0.0`으로 지정한다. `GAME_DB`에는 서비스의 영속 디스크 경로를 사용하고 초대 코드는 백엔드의 비밀 저장소에 넣는다.
 

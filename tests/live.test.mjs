@@ -238,3 +238,28 @@ test('invalid payloads, rate limits and sessions', async (t) => {
   assert.equal((await post('{}')).status, 429)
   assert.equal((await fetch(origin + '/session', { headers: { cookie } })).ok, true)
 })
+
+test('authenticated websocket tickets are short-lived and single-use', async (t) => {
+  const { origin, stop } = await launch(3191)
+  t.after(stop)
+  const login = await fetch(origin + '/session', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: '티켓검사' }),
+  })
+  assert.equal(login.status, 201)
+  const cookie = login.headers.get('set-cookie').split(';')[0]
+  const session = await fetch(origin + '/session', { headers: { cookie } })
+  const { ticket } = await session.json()
+  assert.match(ticket, /^[\w-]{43}$/)
+
+  const url = origin.replace('http', 'ws') + '/live?ticket=' + encodeURIComponent(ticket)
+  const ws = new WebSocket(url, { origin })
+  await once(ws, 'open')
+  ws.close()
+  await once(ws, 'close')
+
+  const reused = new WebSocket(url, { origin })
+  const [error] = await once(reused, 'error')
+  assert.match(error.message, /403/)
+})
