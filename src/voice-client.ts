@@ -1,7 +1,7 @@
 import { input } from './input'
 import { voiceRange } from './voice-range'
 
-type State = { on: boolean; peers: number[]; mode: 'free' | 'one'; speaker: number; iceServers: RTCIceServer[] }
+type State = { on: boolean; peers: number[]; allowed: number[]; mode: 'free' | 'one'; speaker: number; iceServers: RTCIceServer[] }
 type Peer = { pc: RTCPeerConnection; audio: HTMLAudioElement; gen: number; since: number; pending: RTCIceCandidateInit[]; level: number; restart?: ReturnType<typeof setTimeout> }
 export type Quality = { rtt: number | null; jitter: number | null; loss: number | null; route: string }
 type Send = (data: object) => void
@@ -9,7 +9,7 @@ type Send = (data: object) => void
 // Peer-to-peer WebRTC mesh limited by the server-authorised peer list. One Opus audio element per remote user.
 class VoiceClient {
   wanted = false
-  server: State = { on: false, peers: [], mode: 'free', speaker: 0, iceServers: [] }
+  server: State = { on: false, peers: [], allowed: [], mode: 'free', speaker: 0, iceServers: [] }
   speaking = new Set<number>()
   muted = new Set<number>()
   volume = new Map<number, number>()
@@ -84,7 +84,8 @@ class VoiceClient {
     this.emit()
   }
   private reconcile() {
-    for (const id of this.peers.keys()) if (!this.server.peers.includes(id) && !this.isOpen(id)) this.close(id)
+    // A mute, ban, distance or team change revokes the link immediately, even if the call is established.
+    for (const id of this.peers.keys()) if (!this.server.allowed.includes(id)) this.close(id)
     for (const id of this.server.peers) {
       if (this.peers.has(id) || this.self > id || (this.retryAt.get(id) ?? 0) > performance.now()) continue
       this.open(id, ++this.counter).then(peer => peer && this.offer(id, peer, false))

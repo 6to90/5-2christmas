@@ -857,7 +857,7 @@ setInterval(() => {
     for (const id of voice.on) if (!online.has(id)) voice.leave(id, Date.now())
     voice.tick(Date.now())
     for (const [id, c] of online) if (!c.watching && c.ws.bufferedAmount < 32768)
-      c.ws.send(JSON.stringify({ voice: { on: voice.on.has(id), peers: voice.peers(id), mode: voice.mode, speaker: voice.speaker, iceServers } }))
+      c.ws.send(JSON.stringify({ voice: { on: voice.on.has(id), peers: voice.peers(id), allowed: voice.linkable(id), mode: voice.mode, speaker: voice.speaker, iceServers } }))
   }
   if (view) {
     const usage = process.cpuUsage(cpuLast)

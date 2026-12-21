@@ -46,3 +46,12 @@ test('signal relay keeps only whitelisted fields and rejects junk', () => {
   assert.deepEqual(cleanSignal({ candidate: 'candidate:1', sdpMid: '0', sdpMLineIndex: 0, extra: 1 }),
     { candidate: 'candidate:1', sdpMid: '0', sdpMLineIndex: 0, gen: 0 })
 })
+
+test('linkable lists everyone permitted (uncapped) and drops muted users so established calls are revoked', () => {
+  const { v, muted } = setup()
+  for (let i = 1; i <= 11; i++) v.enable(i, true, 0)
+  assert.equal(v.peers(1).length, voiceCap)
+  assert.equal(v.linkable(1).length, 10)
+  muted.add(5)
+  assert.ok(!v.linkable(1).includes(5) && !v.linkable(5).includes(1))
+})

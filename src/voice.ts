@@ -38,6 +38,8 @@ export class Voice {
       d: Math.hypot(this.ctx.pose(o)!.x - me.x, this.ctx.pose(o)!.z - me.z) }))
       .sort((x, y) => Number(y.team) - Number(x.team) || x.d - y.d).slice(0, voiceCap).map(r => r.o)
   }
+  /** Every user this one may currently be linked with (uncapped): a connection to anyone else must be torn down. */
+  linkable(id: number) { return [...this.on].filter(o => this.canLink(id, o)) }
   setMode(mode: VoiceMode, now: number) {
     this.mode = mode
     this.release(now)
