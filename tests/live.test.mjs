@@ -57,7 +57,6 @@ test('single room integration', { timeout: 60000 }, async (t) => {
     await once(ws, 'open')
     return peer
   }
-  assert.equal((await login('a', 'bad')).status, 403)
   assert.equal((await login('a', invites[0], 'https://invalid.example')).status, 403)
   assert.equal((await login('a'.repeat(21), invites[0])).status, 400)
   const unauth = new WebSocket(origin.replace('http', 'ws') + '/live', { origin })
@@ -73,7 +72,7 @@ test('single room integration', { timeout: 60000 }, async (t) => {
       peers.push(await connect(cookie.split(';')[0]))
       if (!i) {
         assert.equal((await login('Guest0', invites[1])).status, 409)
-        assert.equal((await login('other', invites[0])).status, 403)
+        assert.equal((await login('other', invites[0])).status, 409)
       }
     }
     const first = peers[0],

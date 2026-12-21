@@ -21,7 +21,6 @@ test('뉴욕 광장과 마켓 거리, 브루클린 골목', async ({ page }, inf
     await page.setViewportSize({ width: 1100, height: 680 })
     await page.goto(origin)
     await page.locator('[name=name]').fill('눈송이')
-    await page.locator('[name=code]').fill(invites[0])
     await page.getByRole('button', { name: /마을 입장/ }).click()
     await expect(page.locator('#game canvas')).toBeVisible({ timeout: 25000 })
     for (const [title, file] of [

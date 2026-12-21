@@ -46,7 +46,7 @@ export async function enter(origin, i) {
   const res = await fetch(origin + '/session', {
     method: 'POST',
     headers: { Origin: origin, 'content-type': 'application/json' },
-    body: JSON.stringify({ name: '친구' + (i + 1), code: invites[i] }),
+    body: JSON.stringify({ name: '친구' + (i + 1), ...(i === 0 ? { code: invites[0] } : {}) }),
   })
   if (res.status !== 201) throw Error('Join failed ' + res.status)
   const { id } = await res.json()

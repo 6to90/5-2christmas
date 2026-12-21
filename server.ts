@@ -6,7 +6,6 @@ import next from 'next'
 import { createServer, type IncomingMessage } from 'node:http'
 import { randomBytes, createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { appendFileSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
   arrival,
@@ -46,40 +45,13 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 const token = () => randomBytes(32).toString('base64url')
 const spawns = getSpawns()
 process.umask(0o077)
-if (dev && !process.env.GAME_DB) {
-  mkdirSync('.private', { recursive: true })
-  if (!process.env.GAME_CODES) {
-    const path = '.private/dev-invites.txt'
-    try {
-      writeFileSync(path, spawns.map(() => token()).join('\n'), { flag: 'wx' })
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
-    }
-    const codes = readFileSync(path, 'utf8').trim().split(/\r?\n/)
-    if (codes.length === 26 && spawns.length > 26) {
-      const extra = spawns.slice(26).map(() => token())
-      appendFileSync(path, '\n' + extra.join('\n'))
-      codes.push(...extra)
-    }
-    process.env.GAME_CODES = codes.join(',')
-    console.info('Local development invitations in', path)
-  }
-}
-const codes = (process.env.GAME_CODES || '').split(',')
 const until = Date.parse(process.env.GAME_UNTIL || '') || (dev ? Date.now() + 86400000 : 0)
 const dbPath = process.env.GAME_DB || (dev ? '.private/dev.sqlite' : '')
-if (
-  !dbPath ||
-  !until ||
-  codes.length > spawns.length ||
-  new Set(codes).size !== codes.length ||
-  codes.some((c) => !/^[\w-]{16,100}$/.test(c))
-)
-  throw Error('Check GAME_DB, GAME_UNTIL and GAME_CODES')
-const invites = new Set(codes.map(hash))
+if (!dbPath || !until)
+  throw Error('Check GAME_DB and GAME_UNTIL')
 const adminCode = process.env.GAME_ADMIN_CODE
-if (adminCode && !codes.includes(adminCode)) throw Error('GAME_ADMIN_CODE must match a configured invitation')
 const adminInvite = adminCode ? hash(adminCode) : null
+const adminName = process.env.GAME_ADMIN_NAME?.normalize('NFKC').trim().replace(/ +/g, ' ')
 const db = new DatabaseSync(dbPath)
 initialize(db)
 const festival = new Festival(db)
@@ -93,8 +65,13 @@ function session(req: IncomingMessage) {
   const row = db
     .prepare('SELECT id,name,expires,invite FROM people WHERE session=? AND expires>?')
     .get(hash(raw), Date.now())
-  if (row && invites.has(String(row.invite)))
-    return { id: Number(row.id), name: String(row.name), expires: Math.min(until, Number(row.expires)), admin: row.invite === adminInvite }
+  if (row)
+    return {
+      id: Number(row.id),
+      name: String(row.name),
+      expires: Math.min(until, Number(row.expires)),
+      admin: row.invite === adminInvite || (adminName ? String(row.name) === adminName : false),
+    }
 }
 const attempts = new Map<string, number>()
 setInterval(() => attempts.clear(), 60000).unref()
@@ -134,9 +111,10 @@ const server = createServer(async (req, res) => {
     const name = typeof body?.name === 'string' ? body.name.normalize('NFKC').trim().replace(/ +/g, ' ') : ''
     if (!valid(name, 20) || !/^[\p{L}\p{N}_ -]+$/u.test(name))
       return reply(400, '닉네임은 글자, 숫자, 공백, _ 또는 -로 20자까지 입력해 주세요.')
-    const invite = hash(typeof body.code === 'string' ? body.code.trim() : '')
-    if (Date.now() >= until || !invites.has(invite) || db.prepare('SELECT 1 FROM people WHERE invite=?').get(invite))
-      return reply(403, '초대 코드가 잘못되었거나 이미 사용 또는 만료되었습니다.')
+    if (Date.now() >= until)
+      return reply(403, '입장 시간이 만료되었습니다.')
+    const suppliedCode = typeof body.code === 'string' ? body.code.trim() : ''
+    const invite = adminCode && suppliedCode === adminCode ? adminInvite! : hash(token())
     const secret = token(),
       expires = Math.min(until, Date.now() + 7 * 86400000)
     const result = db
