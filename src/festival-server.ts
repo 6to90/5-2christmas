@@ -331,11 +331,6 @@ export class Festival {
     if (m?.kind === 'race' && m.scores.has(id) && !this.canTravel(id)) m.offTrack.add(id)
   }
 
-  arcadeChampions() {
-    return this.db.prepare('SELECT id,SUM(winner) wins FROM arena_results GROUP BY id HAVING wins>0 ORDER BY wins DESC,id LIMIT 5').all()
-      .map(r => ({ id: Number(r.id), wins: Number(r.wins) }))
-  }
-
   /** True while this player holds a score in a festival match that has not finished. */
   inMatch(id: number) {
     const m = this.match
@@ -359,9 +354,6 @@ export class Festival {
       (SELECT COUNT(*) FROM wall_reports r WHERE r.id=w.id) reports
       FROM wall w JOIN people p ON p.id=w.author ORDER BY w.id DESC LIMIT 240`).all() as unknown as WallRow[]
     const trophies = this.db.prepare('SELECT id,category FROM trophies ORDER BY category,id').all() as unknown as FestivalView['trophies']
-    const badges = this.db.prepare('SELECT kind,id FROM festival_badges ORDER BY kind').all()
-    const raceTimes = new Map(this.db.prepare('SELECT id,MIN(elapsed) time FROM race_records GROUP BY id').all()
-      .map(r => [r.id, Number(r.time)]))
     const m = this.match
     const moderation: FestivalView['moderation'] = {
       wall: rows.map(w => ({ id: w.id, author: w.name, text: w.text, pending: !w.approved, reports: w.reports })),
@@ -374,7 +366,7 @@ export class Festival {
     const previous = m?.questions[m.questionIndex - (m.phase === 'finished' ? 0 : 1)]
     const common = {
       categories: this.categories, director: this.schedule(now), unlocked: this.unlocked, unlockAt: this.unlockAt,
-      now, voting: this.voting, ceremony: this.ceremony, trophies, arcade: this.arcadeChampions(),
+      now, voting: this.voting, ceremony: this.ceremony, trophies, arcade: [], badges: [], raceBest: null,
     }
     return (id: number, admin: boolean, me?: Pose): FestivalView => ({
       ...common,
@@ -383,8 +375,6 @@ export class Festival {
         (c.ch === 'team' && c.team !== 0 && c.team === this.match?.scores.get(id)?.team))
         .map(({ id, text, ch, at }) => ({ id, text, ch, at })),
       admin,
-      badges: badges.filter(b => b.id === id).map(b => b.kind as GameKind),
-      raceBest: raceTimes.get(id) ?? null,
       wall: rows.filter(w => w.approved || w.author === id).slice(0, 36).map(w => ({
         id: w.id, author: w.anonymous ? '익명' : w.name, text: w.text, pending: !w.approved,
       })),
@@ -442,12 +432,6 @@ export class Festival {
       if (action === 'ceremony') {
         if (this.director.phase === 'scheduled' || (m && !['finished', 'cancelled'].includes(m.phase))) return controlError
         return this.present(msg, now)
-      }
-      if (action === 'lobby' && typeof msg.kind === 'string' && Object.hasOwn(games, msg.kind)) {
-        if ((m && !['finished', 'cancelled'].includes(m.phase)) || !['idle', 'ended'].includes(this.ceremony.phase) ||
-            this.director.phase === 'scheduled') return controlError
-        this.lobby(msg.kind as GameKind)
-        return true
       }
       if (m && !['finished', 'cancelled'].includes(m.phase)) {
         if (action === 'pause' && !m.pausedAt) { this.pause(now); return true }
@@ -743,7 +727,6 @@ export class Festival {
         s.score++
         if (s.checkpoint === 0 && ++s.lap === raceLaps) {
           s.finish = now - m.started
-          this.db.prepare('INSERT OR IGNORE INTO race_records VALUES(?,?,?)').run(p.id, s.finish, now)
         }
         s.checkpoint = (s.checkpoint + 1) % raceGates.length
       }
@@ -766,10 +749,6 @@ export class Festival {
     } else if (m.kind !== 'dance') {
       const best = Math.max(...scores.map(s => s.score))
       m.winners = scores.filter(s => best > 0 && s.score === best).map(s => s.id)
-    }
-    if (m.winners.length) {
-      const add = this.db.prepare('INSERT OR IGNORE INTO festival_badges VALUES(?,?)')
-      for (const id of m.winners) add.run(m.kind, id)
     }
   }
 }

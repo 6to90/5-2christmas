@@ -17,9 +17,8 @@ export const program = {
   photo: '단체 사진 및 폐막식', break: '휴식',
 }
 export type Step = { kind: keyof typeof program; title: string; seconds: number }
-export const itinerary: Step[] = (['explore', 'opening', 'snow', 'race', 'treasure', 'quiz', 'vote', 'close',
-  'awards', 'unlock', 'dance', 'photo'] as const).map((kind, i) => ({
-  kind, title: program[kind], seconds: [15, 5, 15, 15, 15, 15, 10, 5, 25, 15, 5, 5][i] * 60,
+export const itinerary: Step[] = (['explore', 'opening', 'vote', 'close', 'awards', 'unlock', 'photo'] as const).map((kind, i) => ({
+  kind, title: program[kind], seconds: [15, 5, 10, 5, 25, 15, 5][i] * 60,
 }))
 export type Director = {
   phase: 'draft' | 'ready' | 'scheduled' | 'running' | 'paused' | 'completed' | 'cancelled'

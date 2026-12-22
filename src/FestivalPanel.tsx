@@ -1,11 +1,10 @@
 'use client'
 import { useState, useSyncExternalStore, type FormEvent } from 'react'
 import { voiceClient } from './voice-client'
-import { ArenaLobby, Champions, Leaderboard, SoloList } from './ArenaPanel'
 import { DirectorPanel, Schedule } from './DirectorPanel'
 import { nearest, places, type Records } from './world'
 import { input } from './input'
-import { games, raceLaps, treasures, type AdminQuestion, type ChatChannel, type FestivalView } from './festival'
+import { type AdminQuestion, type ChatChannel, type FestivalView } from './festival'
 
 const phase = { lobby: '참가 신청', countdown: '시작 카운트다운', running: '진행 중', finished: '종료', cancelled: '취소' }
 export const ceremonyNames = {
@@ -46,68 +45,19 @@ export function FestivalPanel({ view, tab, data, id, online, send, go, travel, t
   const [friend, setFriend] = useState<number>()
   const name = (i: number) => data.people.find(p => p.id === i)?.name ?? '참가자'
   const awards = view.categories.map(a => a.name)
-  const event = view.event
-  const active = !!event && !['cancelled', 'finished'].includes(event.phase)
   const c = view.ceremony
-  const score = event?.scores.find(s => s.id === id)
   const admin = (action: string, fields = {}) => send({ type: 'admin', action, ...fields })
-  const play = (action: string, fields = {}) => send({ type: 'festival', action, ...fields })
   const present = (value: string) => admin('ceremony', { index: category, value, manual: true })
   const ready = c.phase === 'winner' && c.presentation === 'trophy' && !c.pausedAt
-  const tabs = ['활동', '아케이드', '리더보드', '메시지 월', '친구', '시상식', ...(view.admin ? ['관리'] : [])]
-  const time = (ends: number, now = view.now) => Math.max(0, Math.ceil((ends - now) / 1000))
-  const rank = event ? [...event.scores].sort((a, b) => event.kind === 'race'
-    ? (a.finish || Infinity) - (b.finish || Infinity) || b.score - a.score : b.score - a.score) : []
+  const tabs = ['활동', '메시지 월', '친구', '시상식', ...(view.admin ? ['관리'] : [])]
   return (
     <div className="festival-panel">
       <nav aria-label="페스티벌">{tabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => go(t)}>{t}</button>)}</nav>
       {tab === '활동' && (
         <>
           <Schedule view={view} travel={travel} />
-          <h2>{event ? games[event.kind] : '페스티벌 활동'}</h2>
-          {view.badges.length > 0 && <p>내 우승 배지 · {view.badges.map(k => games[k]).join(', ')}</p>}
-          {!!view.raceBest && <p>내 최고 기록 · {(view.raceBest / 1000).toFixed(2)}초</p>}
-          {!event ? <p>진행자가 참가 신청을 열면 여기에 표시돼요.</p> : (
-            <>
-              <p>{event.pausedAt ? '일시정지' : phase[event.phase]} {event.ends > 0 && '· ' + time(event.ends, event.pausedAt || view.now) + '초'}</p>
-              {event.previous && <p>{event.previous.text} · 정답 {event.previous.correct}</p>}
-              {!event.pausedAt && event.phase === 'lobby' && <>
-                {event.kind === 'race' && <p>출발선에 차량을 가져온 다음 참가하세요. 두 바퀴를 달려요.</p>}
-                <button onClick={() => play(score ? 'leave' : 'join')}>{score ? '참가 취소' : '참가 신청'}</button>
-              </>}
-              {!event.pausedAt && event.phase === 'running' && score && <>
-                {event.kind === 'quiz' && event.question && (
-                  <form key={event.question.id} onSubmit={form(d => play('answer', { question: event.question?.id, answer: Number(d.get('answer')) }))}>
-                    <h3>{event.question.text}</h3>
-                    {event.question.choices.map((s, i) => <label className="choice" key={i}>
-                      <input type="radio" name="answer" value={i} required disabled={event.answered} />{s}
-                    </label>)}
-                    <button disabled={event.answered}>{event.answered ? '제출 완료' : '답변 제출'}</button>
-                  </form>
-                )}
-                {(event.kind === 'snow' || event.kind === 'teams') && <>
-                  <p>체력 {score.health}/3 · Q 또는 던지기 버튼으로 시선 방향에 눈덩이를 던져요.</p>
-                  <button onClick={throwSnow}>눈덩이 던지기</button>
-                </>}
-                {event.kind === 'race' && <p>{score.lap}/{raceLaps}바퀴 · 다음 체크포인트 {score.checkpoint + 1} · {event.dispute}</p>}
-                {event.kind === 'dance' && <>
-                  <button onClick={() => play('dance', { index: 0 })}>스윙</button>
-                  <button onClick={() => play('dance', { index: 1 })}>트위스트</button>
-                </>}
-                {event.kind === 'treasure' && treasures.map((t, i) => <article key={t.hint}>
-                  {score.found.includes(i) ? '✓ ' : ''}{t.hint}
-                  {!score.found.includes(i) && <button onClick={() => play('collect', { index: i })}>여기서 찾기</button>}
-                </article>)}
-              </>}
-              {event.kind === 'teams' && event.teamScore && <p>빨강 {event.teamScore[0]} · 파랑 {event.teamScore[1]}</p>}
-              {['snow', 'teams'].includes(event.kind) && !score && <button onClick={() => travel(18)}>관람석으로 이동</button>}
-              {event.phase === 'finished' && !!event.winners.length && <h3>우승 · {event.winners.map(name).join(', ')}</h3>}
-              <ol>{rank.map(s => <li key={s.id}>{name(s.id)} {s.team ? (s.team === 1 ? '🔴' : '🔵') : ''}
-                {event.kind === 'race' ? s.finish ? ' · ' + (s.finish / 1000).toFixed(2) + '초' : ' · 체크포인트 ' + s.score
-                  : event.kind === 'dance' ? '' : ' · ' + s.score + '점'}</li>)}</ol>
-            </>
-          )}
-          {event && active && <button onClick={() => travel(event.kind === 'quiz' ? 15 : event.kind === 'race' ? 14 : 13)}>활동 장소로 이동</button>}
+          <h2>페스티벌 활동</h2>
+          <p>미니게임은 제공되지 않습니다.</p>
           <button onClick={() => travel(13)}>페스티벌 입구로 이동</button>
           <button onClick={() => travel(14)}>차량 대여소로 이동</button>
         </>
@@ -124,8 +74,6 @@ export function FestivalPanel({ view, tab, data, id, online, send, go, travel, t
           {!w.pending && <button onClick={() => send({ type: 'wall', action: 'report', index: w.id })}>신고</button>}
         </article>)}
       </>}
-      {tab === '아케이드' && <><ArenaLobby id={id} name={name} admin={view.admin} send={send} close={() => go('')} /><SoloList send={send} id={id} close={() => go('')} /></>}
-      {tab === '리더보드' && <Leaderboard name={name} send={send} />}
       {tab === '친구' && <>
         <h2>친구와 채팅</h2>
         <Chat view={view} id={id} name={name} send={send} />
@@ -145,13 +93,10 @@ export function FestivalPanel({ view, tab, data, id, online, send, go, travel, t
         <h2>{ceremonyNames[c.phase]}</h2>
         {c.phase !== 'idle' && c.phase !== 'ended' && <p>{['opening', 'finale'].includes(c.phase) ? '록펠러 플라자에서 모여요.' : awards[c.category]}</p>}
         {c.pausedAt > 0 && <p>잠시 멈췄어요.</p>}
-        {c.ends > 0 && <p>{time(c.ends, c.pausedAt || view.now)}초</p>}
         {c.nominees.length > 0 && c.phase !== 'winner' && <p>후보 · {c.nominees.map(name).join(', ')}</p>}
         {c.phase === 'winner' && <h3>{c.winners.map(name).join(', ') || '이 부문에는 제출된 표가 없어요.'}</h3>}
         {c.phase === 'winner' && c.presentation === 'entrance' && <p>수상자는 록펠러 플라자의 레드카펫을 따라 무대로 올라와 주세요.</p>}
         {ready && c.winners.includes(id) && <p>축하합니다! 트로피를 받았어요.</p>}
-        <h3>CHRISTMAS LEADERBOARD 시상대</h3>
-        <Champions name={name} send={send} />
         <h3>내 트로피</h3>
         <p>{view.trophies.filter(t => t.id === id).map(t => awards[t.category]).join(', ') || '아직 받은 트로피가 없어요.'}</p>
         <button onClick={() => travel(16)}>록펠러 플라자로 이동</button>
@@ -161,15 +106,6 @@ export function FestivalPanel({ view, tab, data, id, online, send, go, travel, t
         <p>접속 {online.length}명 · 저장 및 처리 오류 {view.moderation.errors}건</p>
         <p>{online.map(name).join(', ')}</p>
         <DirectorPanel view={view} admin={admin} people={data.people} />
-        <h3>활동 진행</h3>
-        <div className="festival-controls">
-          {Object.entries(games).map(([kind, label]) => <button key={kind} disabled={active}
-            onClick={() => admin('lobby', { kind })}>{label} 접수 열기</button>)}
-          <button disabled={event?.phase !== 'lobby' || !!event.pausedAt || !event.scores.length} onClick={() => admin('start')}>시작</button>
-          <button disabled={!active} onClick={() => admin(event?.pausedAt ? 'resume' : 'pause')}>{event?.pausedAt ? '활동 재개' : '활동 일시정지'}</button>
-          <button disabled={!active} onClick={() => admin('cancel')}>활동 취소</button>
-          <button disabled={!active} onClick={() => admin('stop')}>활동 종료</button>
-        </div>
         <h3>투표와 시상식</h3>
         <div className="festival-controls">
           <button disabled={view.voting !== 'closed'} onClick={() => admin('voting', { value: 'open' })}>투표 열기</button>

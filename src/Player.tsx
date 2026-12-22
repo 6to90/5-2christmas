@@ -1,6 +1,5 @@
 'use client'
 import { sfx } from './sfx'
-import { arenas } from './arena'
 import { createInstances } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useImperativeHandle, useRef } from 'react'
@@ -71,11 +70,6 @@ export function cameraFrame(camera: THREE.Camera, dt: number, pitch: number) {
     else if (kind === 'dance') look(danceFloor.x, 1, danceFloor.z, 0, 12, 6)
     else if (kind === 'snow' || kind === 'teams') look(arena.x, 1, arena.z, 0, 19, 14)
     else if (kind === 'race') look(111, 1, 84, 0, 35, 64)
-    else if (kind === 'mayhem' || kind === 'frost' || kind === 'heist') {
-      const o = arenas[kind]
-      if (kind === 'frost') look(o.x, 1, o.z + 105, Math.PI / 2, 120, 55)
-      else look(o.x, 1, o.z, 0, kind === 'mayhem' ? 40 : 38, kind === 'mayhem' ? 42 : 30)
-    }
     else look(festival.x, 1, festival.z, 0, 21, kind === 'treasure' ? 35 : 12)
   } else if (mode === 'train' || mode === 'cabin') {
     const p = trainPose[car]

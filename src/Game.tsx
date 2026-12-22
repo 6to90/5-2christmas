@@ -1,7 +1,6 @@
 'use client'
 import { EspTag } from './Esp'
 import { ParkScene } from './ParkScene'
-import { ArenaScene } from './ArenaScene'
 import { Loader } from '@react-three/drei'
 import { Canvas } from '@react-three/fiber'
 import { memo, Suspense, useEffect, useRef, useState } from 'react'
@@ -221,7 +220,6 @@ export default memo(function Game({
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >
         <Suspense fallback={null}>
-          <ArenaScene />
           {staff && online.filter(n => n !== id).map(n => <EspTag key={n} id={n} name={records.people.find(p => p.id === n)?.name || '#' + n} />)}
           <ParkScene />
           <Scene player={player} records={records} found={found} open={open} low={low} />

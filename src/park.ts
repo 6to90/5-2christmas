@@ -1,8 +1,6 @@
-import type { SoloId } from './solo.ts'
 // New districts: Central Park, Christmas Café, Winter Arcade. Pure data shared by collision (world.ts), rendering and the server.
 export const park = { x: 56, z: -68, r: 18 }
 export const cafe = { x: -76, z: 68, hw: 8, hd: 6, door: 1.3 } // door in the +x wall, facing the plaza
-export const arcade = { x: -68, z: 38, hw: 13, hd: 9, door: 2 } // door in the +z wall
 export const pond = { x: park.x - 5, z: park.z + 3, r: 5.5 }
 
 export type Seat = { id: number; x: number; z: number; yaw: number; kind: 'bench' | 'cafe'; spot: string }
@@ -59,34 +57,12 @@ for (const t of cafeTables) {
   }
 }
 
-// ---- Winter Arcade: walls with a south door and 8 portals along the back (north) wall ----
-const ax = arcade.x, az = arcade.z
-parkBoxes.push([ax, az - arcade.hd, arcade.hw, wt, 0, wh], [ax - arcade.hw, az, wt, arcade.hd, 0, wh], [ax + arcade.hw, az, wt, arcade.hd, 0, wh])
-const southLen = arcade.hw - arcade.door
-parkBoxes.push([ax - arcade.door - southLen / 2, az + arcade.hd, southLen / 2, wt, 0, wh], [ax + arcade.door + southLen / 2, az + arcade.hd, southLen / 2, wt, 0, wh])
-export type Portal = { id: string; label: string; x: number; z: number; arena?: 'mayhem' | 'frost' | 'heist'; solo?: SoloId }
-const portalSpec: [string, string, Portal['arena']?, SoloId?][] = [
-  ['snow', '눈싸움'], ['race', '크리스마스 레이싱'], ['treasure', '보물찾기'], ['quiz', '퀴즈 쇼'], ['dance', '댄스 파티'],
-  ['mayhem', 'SNOWBALL MAYHEM', 'mayhem'], ['frost', 'FROST RUSH', 'frost'], ['heist', 'GIFT HEIST', 'heist'],
-  ['roll', 'SNOWMAN ROLL', undefined, 'roll'], ['rhythm', 'SNOWFLAKE RHYTHM', undefined, 'rhythm'], ['chimney', 'CHIMNEY CATCH', undefined, 'chimney'],
-  ['runner', 'RUDOLPH RUNNER', undefined, 'runner'], ['circuit', 'LIGHT CIRCUIT', undefined, 'circuit'], ['match', 'STOCKING MATCH', undefined, 'match'],
-  ['cookie', 'COOKIE MEMORY', undefined, 'cookie'], ['toss', 'PRESENT TOSS', undefined, 'toss'], ['wrap', 'SANTA WRAP RUSH', undefined, 'wrap'],
-  ['carol', 'CAROL & TREE QUIZ', undefined, 'carol'],
-]
-// Two rows of nine portals along the back wall: row 0 against the wall, row 1 one step in front.
-const perRow = 9
-export const portals: Portal[] = portalSpec.map(([id, label, arena, soloId], i) => ({
-  id, label, arena, solo: soloId,
-  x: ax - arcade.hw + 1.8 + (i % perRow) * ((arcade.hw * 2 - 3.6) / (perRow - 1)), z: az - arcade.hd + 1.6 + Math.floor(i / perRow) * 3.6,
-}))
-export const arcadeScreen = { x: ax, z: az + 1 } // lobby/leaderboard screen is read from the 아케이드 tab
 export const SEAT_REACH = 2.2
 export const nearSeat = (x: number, z: number) => {
   let best: Seat | undefined, d = SEAT_REACH
   for (const s of SEATS) { const k = Math.hypot(s.x - x, s.z - z); if (k < d) { d = k; best = s } }
   return best
 }
-export const nearPortal = (x: number, z: number) => portals.find(p => Math.hypot(p.x - x, p.z - z) < 1.8)
 
 // Chairs/benches are free when no other avatar is sitting on them; the server enforces the same rule.
 export const seatTaken = (s: Seat, poses: Iterable<{ id: number; x: number; z: number; state: string }>, self: number) => {
@@ -97,8 +73,8 @@ export const seatTaken = (s: Seat, poses: Iterable<{ id: number; x: number; z: n
 export const standSpots = (s: Seat) => [Math.PI, Math.PI / 2, -Math.PI / 2, 0].map(a => ({ x: s.x + Math.sin(s.yaw + a) * 1.1, z: s.z + Math.cos(s.yaw + a) * 1.1 }))
 
 // Wall boxes (x,z,hx,hz) of each building, derived from the same list the collision uses.
-export const wallsOf = (b: 'cafe' | 'arcade') => {
-  const c = b === 'cafe' ? cafe : arcade
+export const wallsOf = (b: 'cafe') => {
+  const c = cafe
   return parkBoxes.filter(([x, z, hx, hz]) => hx === wt || hz === wt ? Math.abs(x - c.x) <= c.hw + .5 && Math.abs(z - c.z) <= c.hd + .5 && hz * hx < 40 && !(hx === .3) : false)
 }
 
@@ -132,14 +108,3 @@ export const bryantTrees = Array.from({ length: 16 }, (_, i) => ({ x: bryant.x +
   .filter(t => Math.abs(t.x - bryant.x) > 5) // keep the north gate approach clear
 function hdTree(i: number) { return bryant.d / 2 + 3 + rand(i + 500) * 1.8 }
 for (const t of bryantTrees) parkCircles.push([t.x, t.z, .6, 6])
-// Skate Dash: two laps around the rink, in order, then the finish line (= start line).
-const lapIn = 3
-export const skateStart = { x: bryant.x - bryant.w / 2 + lapIn, z: bryant.z }
-export const skateCheckpoints = [
-  { x: bryant.x - bryant.w / 2 + lapIn, z: bryant.z - bryant.d / 2 + lapIn }, { x: bryant.x + bryant.w / 2 - lapIn, z: bryant.z - bryant.d / 2 + lapIn },
-  { x: bryant.x + bryant.w / 2 - lapIn, z: bryant.z + bryant.d / 2 - lapIn }, { x: bryant.x - bryant.w / 2 + lapIn, z: bryant.z + bryant.d / 2 - lapIn },
-]
-export const SKATE_LAPS = 2
-export const skateCourse = [...Array.from({ length: SKATE_LAPS }, () => skateCheckpoints).flat(), skateStart]
-export const SKATE_RADIUS = 3
-export const nearSkateStart = (x: number, z: number) => Math.hypot(x - skateStart.x, z - skateStart.z) < 4.5 // skaters glide: be forgiving

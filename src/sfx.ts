@@ -48,9 +48,9 @@ export const sfx = {
   step: () => noise(.04, .035, 700),
 }
 
-// Looping ambience: soft wind outdoors, warm hum in the café, electronic hum in the arcade.
+// Looping ambience: soft wind outdoors and warm hum in the café.
 let amb: { filter: BiquadFilterNode; gain: GainNode; hum: OscillatorNode; humGain: GainNode } | null = null
-export function ambience(kind: 'outdoor' | 'park' | 'cafe' | 'arcade') {
+export function ambience(kind: 'outdoor' | 'park' | 'cafe') {
   const c = audio()
   if (!c) return
   if (!amb) {
@@ -64,7 +64,7 @@ export function ambience(kind: 'outdoor' | 'park' | 'cafe' | 'arcade') {
     amb = { filter, gain, hum, humGain }
   }
   const t = c.currentTime + .6
-  const cfg = { outdoor: [.05, 500, 0, 110], park: [.07, 700, 0, 110], cafe: [.012, 300, .012, 196], arcade: [.02, 400, .018, 330] }[kind]
+  const cfg = { outdoor: [.05, 500, 0, 110], park: [.07, 700, 0, 110], cafe: [.012, 300, .012, 196] }[kind]
   amb.gain.gain.linearRampToValueAtTime(cfg[0], t); amb.filter.frequency.linearRampToValueAtTime(cfg[1], t)
   amb.humGain.gain.linearRampToValueAtTime(cfg[2], t); amb.hum.frequency.linearRampToValueAtTime(cfg[3], t)
 }

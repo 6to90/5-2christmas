@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import { input } from './input'
 import * as THREE from 'three'
 import { B, Inst, Sign, type P } from './Landmarks'
-import { arcade, bridge, bryant, bryantCafe, bryantFence, bryantGates, bryantStalls, bryantTrees, cafe, cafeTables, park, parkLamps, parkTrees, pond, portals, SEATS, secrets, skateCheckpoints, skateStart, SKATE_RADIUS, wallsOf } from './park'
+import { bridge, bryant, bryantCafe, bryantFence, bryantGates, bryantStalls, bryantTrees, cafe, cafeTables, park, parkLamps, parkTrees, pond, SEATS, secrets, wallsOf } from './park'
 import { height } from './world'
 
 const cone = <coneGeometry args={[1, 1, 9]} />, trunkGeo = <cylinderGeometry args={[.5, .6, 1, 7]} />
@@ -67,25 +67,8 @@ function Cafe() {
   </group>
 }
 
-function Arcade() {
-  const { hw, hd } = arcade
-  return <group>
-    <mesh position={[arcade.x, .03, arcade.z]} rotation-x={-Math.PI / 2}><planeGeometry args={[hw * 2, hd * 2]} /><meshStandardMaterial color="#1b2236" /></mesh>
-    {wallsOf('arcade').map((w, i) => <B key={i} p={[w[0], 1.7, w[1]]} s={[w[2] * 2, 3.4, w[3] * 2]} c="#3a4a78" e="#1a2a60" ei={.6} cast />)}
-    <B p={[arcade.x, 3.5, arcade.z]} s={[hw * 2 + .8, .3, hd * 2 + .8]} c="#f4f8ff" cast />
-    <B p={[arcade.x, 3.2, arcade.z + hd + .1]} s={[hw * 2, .12, .12]} c="#e03a55" e="#ff3a60" ei={2.2} />
-    {portals.map((p, i) => <group key={p.id} position={[p.x, 0, p.z]}>
-      <B p={[0, 1.5, 0]} s={[1.5, 3, .2]} c={p.arena ? '#1d3b7a' : '#4a2b6a'} e={p.arena ? '#2f6bff' : '#a54aff'} ei={.9} />
-      <mesh position={[0, 1.3, .12]}><planeGeometry args={[1.1, 2.1]} /><meshBasicMaterial color={p.arena ? '#7fb0ff' : '#d3a0ff'} /></mesh>
-      <mesh position={[0, .03, 1]} rotation-x={-Math.PI / 2}><circleGeometry args={[.9, 20]} /><meshBasicMaterial color={p.arena ? '#3571d4' : '#9b4fe0'} transparent opacity={.6} /></mesh>
-      <Sign s={{ text: p.label, sub: p.arena ? '신규 아레나' : '페스티벌 이벤트', x: 0, z: .14, yaw: 0, w: 1.9, h: .7, color: '#e03a55' }} y={3.3 + (i % 2) * 0} />
-    </group>)}
-    <Sign s={{ text: '윈터 아케이드', sub: 'Winter Arcade · 미니게임 8종', x: arcade.x, z: arcade.z + hd + .2, yaw: 0, w: 5, h: 1.2, color: '#e03a55' }} y={4.4} />
-  </group>
-}
-
 export function ParkScene() {
-  return <><CentralPark /><Cafe /><Arcade /><BryantRink /><SkateTrails /></>
+  return <><CentralPark /><Cafe /><BryantRink /><SkateTrails /></>
 }
 
 // ---------------- Bryant Park Winter Village ----------------
@@ -118,9 +101,6 @@ function BryantRink() {
     </group>)}
     <Inst items={lights}><sphereGeometry args={[1, 6, 5]} /><meshStandardMaterial color="#fff0b7" emissive="#ffd270" emissiveIntensity={2.4} /></Inst>
     <Inst items={trees} cast><coneGeometry args={[1, 1, 8]} /><meshStandardMaterial color={snowGreen} roughness={.8} /></Inst>
-    {/* Start/finish line and checkpoint rings of Skate Dash. */}
-    <mesh position={[skateStart.x, y + .09, skateStart.z]} rotation-x={-Math.PI / 2}><planeGeometry args={[.8, 5]} /><meshBasicMaterial color="#ffd24a" /></mesh>
-    {skateCheckpoints.map((c, i) => <mesh key={i} position={[c.x, y + .1, c.z]} rotation-x={-Math.PI / 2}><ringGeometry args={[SKATE_RADIUS - .35, SKATE_RADIUS, 28]} /><meshBasicMaterial color="#52e08a" transparent opacity={.5} /></mesh>)}
     {/* Market stalls and the café booth. */}
     {bryantStalls.map((s, i) => <group key={i} position={[s.x, y, s.z]}>
       <B p={[0, 1.1, 0]} s={[2.2, 2.2, 2.8]} c="#7a2c33" cast /><B p={[-.2, 2.45, 0]} s={[2.9, .22, 3.3]} c={i % 2 ? '#e6e9ee' : '#d4363f'} cast />
@@ -130,7 +110,6 @@ function BryantRink() {
       <B p={[0, 1.4, 0]} s={[3.2, 2.8, 4]} c="#e6d3b0" e="#7a5a30" ei={.5} cast /><B p={[0, 2.95, 0]} s={[3.6, .25, 4.4]} c="#f4f8ff" cast />
       <B p={[1.62, 1.5, 0]} s={[.05, 1, 2.4]} c="#ffe2a8" e="#ffb85a" ei={1.3} />
     </group>
-    <Sign s={{ text: '브라이언트 파크', sub: 'Winter Village · 스케이트 레이스', x: bryant.x + 7.5, z: bryant.z - hd - 1.2, yaw: Math.PI, w: 4.4, h: 1.4, color: '#2f7d4a' }} post />
     <Sign s={{ text: '카페 · 핫초코', sub: 'Bryant Park Café', x: bryantCafe.x + 1.7, z: bryantCafe.z, yaw: Math.PI / 2, w: 3, h: 1, color: '#7a2c33' }} y={3.3} />
     {SEATS.filter(s => s.spot === '브라이언트 파크 벤치').map(s => <group key={s.id} position={[s.x, y, s.z]} rotation-y={s.yaw}>
       <B p={[0, .45, 0]} s={[2, .12, .6]} c="#6a4b34" cast /><B p={[0, .85, -.28]} s={[2, .5, .08]} c="#6a4b34" cast />

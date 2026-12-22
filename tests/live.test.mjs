@@ -12,9 +12,9 @@ import { input, movement } from '../src/input.ts'
 test('spawn, travel, collision and direction', () => {
   const spawns = getSpawns()
   assert.equal(spawns.length, 40)
-  assert.equal(places.length, 24)
+  assert.equal(places.length, 22)
   assert.match(places[19].name, /Fifth Avenue/)
-  assert.deepEqual(places.slice(20).map(p => p.name), ['센트럴 파크', '크리스마스 카페', '윈터 아케이드', '브라이언트 파크 스케이트장'])
+  assert.deepEqual(places.slice(20).map(p => p.name), ['센트럴 파크', '크리스마스 카페'])
   for (const { x, z } of [...spawns, ...places]) assert.deepEqual(resolve(x, z, height(x, z)), [x, z])
   assert.ok(blocked(0, 0, 2))
   const wall = hallAt(12, 0)

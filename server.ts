@@ -4,15 +4,10 @@ import { Fleet } from './src/vehicles.ts'
 import { Festival, validText as valid } from './src/festival-server.ts'
 import next from 'next'
 import { createServer, type IncomingMessage } from 'node:http'
-import { randomBytes, randomInt, createHash } from 'node:crypto'
+import { randomBytes, createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { Arena, arenas as arenaPos, type ArenaKind } from './src/arena.ts'
-import { SEATS, nearSeat, standSpots, onBryantIce, nearSkateStart, skateCourse, SKATE_RADIUS } from './src/park.ts'
-import { skateStep } from './src/skate.ts'
-import { Tournament } from './src/tournament.ts'
-import { solo, type SoloId } from './src/solo.ts'
-import { leaderboard } from './src/leaderboard.ts'
+import { SEATS, nearSeat, standSpots } from './src/park.ts'
 import { Voice, cleanSignal } from './src/voice.ts'
 import { Operations, type Role } from './src/operations.ts'
 import { rideCommand, stepRider, type Rider } from './src/train.ts'
@@ -200,21 +195,10 @@ type Client = {
   mult: number
   sx: number
   sz: number
-  soloAt: number
-  lbAt: number
   inp: { x: number; z: number; run: boolean; jump: boolean; slide: boolean }
   aim: { yaw: number; pitch: number }
 }
 const online = new Map<number, Client>()
-const rooms: Record<ArenaKind, Arena> = { mayhem: new Arena('mayhem'), frost: new Arena('frost'), heist: new Arena('heist') }
-const arenaOf = (id: number) => Object.values(rooms).find(a => a.has(id))
-const inMatch = (a: Arena) => a.phase === 'countdown' || a.phase === 'playing' || a.phase === 'finishing' || a.phase === 'results'
-const inArena = new Set<number>()
-const skateRuns = new Map<number, { start: number; next: number }>()
-const soloSessions = new Map<number, { game: SoloId; seed: number; level: number; at: number }>()
-let tournament: Tournament | null = null
-let tournamentAt = 0
-function dropArena(id: number, now: number) { arenaOf(id)?.leave(id, now) }
 const iceServers = (() => {
   try { return JSON.parse(process.env.GAME_ICE_SERVERS ?? '') as object[] } catch { return [{ urls: 'stun:stun.l.google.com:19302' }] }
 })()
@@ -249,7 +233,6 @@ function resetPlayer(c: Client) {
   c.ride = null
   c.sit = null
   c.sx = c.sz = 0
-  skateRuns.delete(c.pose.id)
   c.last = c.vy = c.end = 0
   c.jump = false
   Object.assign(c.pose, spawns[id - 1], { y: 0, state: 'idle' })
@@ -277,7 +260,6 @@ function control(c: Client, m: Record<string, unknown>, now: number) {
     if (action === 'role' || action === 'ban' || action === 'kick') {
       for (const [key, entry] of socketTickets) if (entry.session.id === target) socketTickets.delete(key)
       festival.exclude(target)
-      dropArena(target, now)
       saved.delete(target)
       if (other) {
         resetPlayer(other)
@@ -294,31 +276,13 @@ function control(c: Client, m: Record<string, unknown>, now: number) {
     if (c.role !== 'SUPER_ADMIN') return '총관리자만 처리할 수 있습니다.'
     return letterCommand(db, actor, true, m, festival.unlocked)
   }
-  if (action === 'tournamentStart' && rooms[m.value as ArenaKind]) {
-    if (tournament && !tournament.done) return '진행 중인 토너먼트가 있어요.'
-    const ids = [...online].filter(([id, o]) => !o.watching && !arenaOf(id)).map(([id]) => id)
-    if (ids.length < 2) return '토너먼트에는 접속한 참가자가 2명 이상 필요해요.'
-    tournament = new Tournament(m.value as ArenaKind, ids)
-    tournamentAt = 0
-    return true
-  }
-  if (action === 'tournamentStop') {
-    if (tournament) rooms[tournament.kind].abort(now)
-    tournament = null
-    return true
-  }
-  if ((action === 'arenaStart' || action === 'arenaAbort') && rooms[m.value as ArenaKind]) {
-    const room = rooms[m.value as ArenaKind]
-    const result = action === 'arenaStart' ? room.start(now, true) : room.abort(now)
-    return result
-  }
   // Staff movement tools (fly, speed, teleport) are never available during ranked activity, so they cannot distort records or scores.
   if ((action === 'fly' || action === 'speed' || action === 'teleport') && m.value !== false && m.value !== 1 &&
-      (skateRuns.has(actor) || festival.inMatch(actor)))
+      festival.inMatch(actor))
     return '기록 도전이나 이벤트 참가 중에는 비행·속도·순간이동을 쓸 수 없어요.'
   if (action === 'fly') { // staff avatar flight (noclip); never while in a vehicle, train or match
     if (typeof m.value !== 'boolean') return controlFail
-    if (m.value && (c.ride || fleet.mounted(actor) || arenaOf(actor) || c.watching)) return '차량·열차·경기·관전 중에는 비행할 수 없어요.'
+    if (m.value && (c.ride || fleet.mounted(actor) || c.watching)) return '차량·열차·관전 중에는 비행할 수 없어요.'
     c.fly = m.value; c.fvy = 0
     if (!m.value) c.vy = 0
     return true
@@ -330,7 +294,7 @@ function control(c: Client, m: Record<string, unknown>, now: number) {
   }
   if (action === 'teleport') { // staff moves their own avatar next to a player (same landing rules as the map)
     const other = typeof target === 'number' ? online.get(target) : undefined
-    if (!other || other === c || other.watching || c.ride || fleet.mounted(actor) || arenaOf(actor)) return '이동할 수 없는 대상이에요.'
+    if (!other || other === c || other.watching || c.ride || fleet.mounted(actor)) return '이동할 수 없는 대상이에요.'
     const spot = { x: other.pose.x + 1.2, z: other.pose.z + 1.2 }
     const [rx, rz] = c.fly ? [spot.x, spot.z] : resolve(spot.x, spot.z, other.pose.y)
     Object.assign(c.pose, { x: rx, z: rz, y: Math.max(other.pose.y, height(rx, rz)) })
@@ -371,58 +335,6 @@ function receive(c: Client, m: Record<string, unknown>) {
     return
   }
   if (c.watching) return
-  if (type === 'solo' || type === 'leaderboard') {
-    if (type === 'leaderboard') {
-      if (now - c.lbAt < 1000) return
-      c.lbAt = now
-      ws.send(JSON.stringify({ leaderboard: leaderboard(db) }))
-      return
-    }
-    const act = m.action
-    if (act === 'cancel') { soloSessions.delete(p.id); return }
-    if (arenaOf(p.id)) return fail('경기에서 나온 뒤 플레이해 주세요.')
-    if (act === 'start') {
-      const game = solo[m.game as SoloId]
-      const level = m.level === undefined ? 0 : m.level
-      if (!game || typeof level !== 'number' || !Number.isInteger(level) || level < 0 || level >= game.levels) return fail()
-      if (now - c.soloAt < 1500) return fail('잠시 후 다시 시작해 주세요.')
-      c.soloAt = now
-      const seed = randomInt(1, 2 ** 31 - 1)
-      soloSessions.set(p.id, { game: m.game as SoloId, seed, level, at: now })
-      ws.send(JSON.stringify({ solo: { started: { game: m.game, seed, level, limit: game.limit } } }))
-      return
-    }
-    if (act === 'submit') {
-      const s = soloSessions.get(p.id)
-      soloSessions.delete(p.id) // single use: the same run can never be submitted twice
-      if (!s) return fail('진행 중인 게임이 없어요.')
-      const game = solo[s.game], elapsed = now - s.at
-      if (elapsed > game.limit + 120000) return fail('시간이 지나 기록할 수 없어요.')
-      let outcome
-      try {
-        outcome = game.run(game.make(s.seed, s.level), m.log as number[][], game.limit)
-        const last = (m.log as number[][]).at(-1)?.[0] ?? 0
-        if (last > elapsed + 2500) throw Error('bad log') // cannot claim more play time than actually elapsed
-      } catch {
-        return fail('기록을 확인할 수 없어요.')
-      }
-      db.prepare('INSERT INTO solo_results(player,game,at,score,level) VALUES(?,?,?,?,?)').run(p.id, s.game, now, outcome.score, s.level)
-      const best = Number(db.prepare('SELECT MAX(score) best FROM solo_results WHERE player=? AND game=?').get(p.id, s.game)?.best)
-      ws.send(JSON.stringify({ solo: { result: { game: s.game, score: outcome.score, won: outcome.won, best } } }))
-      return
-    }
-    return fail()
-  }
-  if (type === 'skate') {
-    if (m.action === 'cancel') { if (skateRuns.delete(p.id)) ws.send(JSON.stringify({ skate: { run: null } })); return }
-    if (m.action !== 'start') return fail()
-    if (!onBryantIce(p.x, p.z) || !nearSkateStart(p.x, p.z) || p.state === 'sit' || c.ride || fleet.mounted(p.id) || arenaOf(p.id))
-      return fail('브라이언트 파크 스케이트장의 출발선에서 시작해 주세요.')
-    if (c.fly || c.mult !== 1) return fail('관리자 비행·속도 도구를 끄면 기록에 도전할 수 있어요.')
-    skateRuns.set(p.id, { start: now, next: 0 })
-    ws.send(JSON.stringify({ skate: { run: { ms: 0, next: 0, total: skateCourse.length } } }))
-    return
-  }
   if (type === 'sit') {
     if (c.sit !== null) {
       const s = SEATS[c.sit]
@@ -431,41 +343,13 @@ function receive(c: Client, m: Record<string, unknown>) {
       c.sit = null
       return
     }
-    if (c.ride || fleet.mounted(p.id) || arenaOf(p.id)) return fail('차량, 열차, 경기에서 나온 뒤 앉을 수 있어요.')
+    if (c.ride || fleet.mounted(p.id)) return fail('차량, 열차에서 나온 뒤 앉을 수 있어요.')
     const seat = nearSeat(p.x, p.z)
     if (!seat) return fail('앉을 수 있는 의자 가까이에서 눌러 주세요.')
     if ([...online.values()].some(o => o.sit === seat.id)) return fail('이미 누군가 앉아 있어요.')
     Object.assign(p, { x: seat.x, z: seat.z, y: height(seat.x, seat.z), yaw: seat.yaw, state: 'sit' })
     c.sit = seat.id
     c.dx = c.dz = c.vy = 0
-    return
-  }
-  if (type === 'arena') {
-    const room = rooms[m.kind as ArenaKind]
-    const act = m.action, mine = arenaOf(p.id)
-    if (act === 'join') {
-      if (!room) return fail()
-      if (c.ride || fleet.mounted(p.id) || (mine && mine !== room)) return fail('열차나 차량, 다른 경기에서 나온 뒤 참가해 주세요.')
-      const result = room.join(p.id)
-      if (typeof result === 'string') return fail(result)
-    } else if (act === 'leave') {
-      if (!mine) return fail()
-      mine.leave(p.id, now)
-    } else if (act === 'ready') {
-      if (!mine) return fail()
-      const result = mine.ready(p.id, m.value === true)
-      if (typeof result === 'string') return fail(result)
-    } else if (act === 'fire' || act === 'reload' || act === 'tackle' || act === 'trap') {
-      if (!mine) return
-      const aim = { yaw: Number(m.yaw), pitch: Number(m.pitch) }
-      const staff = c.role === 'SUPER_ADMIN' || c.role === 'OPERATOR'
-      // Aim assist exists for staff test matches only: refused as soon as any regular participant is in the room.
-      const assist = act === 'fire' && m.assist === true && staff && [...mine.players.keys()].every(pid => online.get(pid)?.role !== 'PLAYER' && online.has(pid))
-      if (act === 'fire') mine.fire(p.id, now, aim, assist)
-      else if (act === 'reload') mine.reload(p.id, now)
-      else mine.action(p.id, act, now)
-    } else return fail()
-    ws.send(JSON.stringify({ ok: 'arena' }))
     return
   }
   if (type === 'voice') {
@@ -656,14 +540,11 @@ server.on('upgrade', (req, socket, head) => {
         mult: 1,
         sx: 0,
         sz: 0,
-        soloAt: 0,
-        lbAt: 0,
         inp: { x: 0, z: 0, run: false, jump: false, slide: false },
         aim: { yaw: 0, pitch: 0 },
       }
       online.set(id, c)
       saved.delete(id)
-      arenaOf(id)?.reconnect(id)
       ws.on('error', () => ws.terminate())
       ws.on('close', () => {
         if (online.get(id) !== c) return
@@ -672,10 +553,6 @@ server.on('upgrade', (req, socket, head) => {
         fleet.release(id)
         festival.away(id)
         voice.leave(id, Date.now())
-        dropArena(id, Date.now())
-        soloSessions.delete(id)
-        skateRuns.delete(id)
-        if (inArena.has(id)) saved.delete(id)
         online.delete(id)
       })
       ws.on('pong', () => {
@@ -716,7 +593,6 @@ setInterval(() => {
 }, 10000).unref()
 
 let cpuAt = performance.now(), cpuLast = process.cpuUsage()
-let arenaWasActive = false
 let tick = 0,
   previous = performance.now()
 setInterval(() => {
@@ -730,7 +606,6 @@ setInterval(() => {
   for (const [id, c] of online) {
     if (now >= c.expires) {
       c.ws.close(4003)
-      dropArena(id, now)
       fleet.release(id)
       festival.away(id)
       online.delete(id)
@@ -738,15 +613,13 @@ setInterval(() => {
     }
     const p = c.pose
     if (c.watching) continue
-    const room = arenaOf(id)
-    if (room && inMatch(room)) continue
     const active = now - c.last < 450 && !festival.frozen(id)
     if (c.sit !== null) {
       if (active && (c.dx || c.dz || c.jump)) c.sit = null
       else { p.state = 'sit'; continue }
     }
     if (c.fly) {
-      if (c.ride || fleet.mounted(id) || (room && inMatch(room)) || c.role === 'PLAYER' || c.role === 'SPECTATOR') c.fly = false
+      if (c.ride || fleet.mounted(id) || c.role === 'PLAYER' || c.role === 'SPECTATOR') c.fly = false
       else {
         const sp = (c.inp.run ? 30 : 16) * c.mult
         const [fx, fz] = boundary(p.x + (active ? c.inp.x : 0) * sp * dt, p.z + (active ? c.inp.z : 0) * sp * dt)
@@ -767,12 +640,7 @@ setInterval(() => {
     const dx = active ? c.dx * c.mult : 0,
       dz = active ? c.dz * c.mult : 0
     const ground = height(p.x, p.z)
-    // Ice: velocity is integrated with inertia and low friction (src/skate.ts); the client only sends the wanted direction.
-    const ice = onSkate(p.x, p.z)
-    if (ice && p.y <= ground + 0.04) {
-      const v = skateStep({ x: c.sx, z: c.sz }, { x: dx, z: dz }, active, dt)
-      c.sx = v.x; c.sz = v.z
-    } else if (!ice) c.sx = c.sz = 0
+    const ice = false
     const speed = Math.hypot(c.sx, c.sz)
     if (ice && speed > .6) p.yaw = Math.atan2(c.sx, c.sz)
     else if (dx || dz) p.yaw = Math.atan2(dx, dz)
@@ -803,60 +671,6 @@ setInterval(() => {
             : dx || dz
               ? 'walk'
               : festival.dancing(p) ? 'dance' : 'idle'
-  }
-  for (const [id, run] of skateRuns) { // Skate Dash: checkpoints in order, server-side positions only
-    const c = online.get(id)
-    if (!c || c.fly || c.mult !== 1 || !onBryantIce(c.pose.x, c.pose.z) || now - run.start > 180000) { // staff tools void a run
-      skateRuns.delete(id)
-      c?.ws.send(JSON.stringify({ skate: { run: null } }))
-      continue
-    }
-    const target = skateCourse[run.next]
-    if (Math.hypot(c.pose.x - target.x, c.pose.z - target.z) >= SKATE_RADIUS || (run.next === 0 && now - run.start < 300)) continue
-    run.next++
-    if (run.next < skateCourse.length) { c.ws.send(JSON.stringify({ skate: { run: { ms: now - run.start, next: run.next, total: skateCourse.length } } })); continue }
-    skateRuns.delete(id)
-    const ms = now - run.start
-    db.prepare('INSERT INTO skate_records(player,ms,at) VALUES(?,?,?)').run(id, ms, now)
-    const best = Number(db.prepare('SELECT MIN(ms) best FROM skate_records WHERE player=?').get(id)?.best)
-    const rank = 1 + Number(db.prepare('SELECT COUNT(*) n FROM (SELECT MIN(ms) b FROM skate_records GROUP BY player) WHERE b < ?').get(best)?.n)
-    c.ws.send(JSON.stringify({ skate: { run: null, result: { ms, best, rank } } }))
-  }
-  for (const [kind, room] of Object.entries(rooms) as [ArenaKind, Arena][]) {
-    for (const [id, c] of online) if (room.has(id) && inMatch(room)) {
-      room.setInput(id, { dx: c.inp.x, dz: c.inp.z, run: c.inp.run, jump: c.inp.jump, slide: c.inp.slide }, c.aim)
-      c.inp.jump = false
-    }
-    if (room.phase === 'ready') room.start(now)
-    room.tick(now, dt)
-    const done = room.takeResult()
-    if (tournament && tournament.kind === kind && !tournament.done) {
-      if (!tournament.running && room.phase === 'waiting' && !room.players.size && now >= tournamentAt) {
-        const ids = tournament.begin().filter(id => online.has(id) && !arenaOf(id))
-        if (ids.length < 2) tournament.skip()
-        else for (const id of ids) { room.join(id); room.ready(id, true) } // everyone ready => automatic countdown
-      } else if (tournament.running && room.phase === 'waiting' && !room.players.size) tournament.skip()
-      if (done) { tournament.record(done.result); tournamentAt = now + 3000 }
-    }
-    if (done) {
-      const match = Number(db.prepare('SELECT COALESCE(MAX(match),0)+1 AS n FROM arena_results').get()?.n)
-      const insert = db.prepare('INSERT INTO arena_results(match,kind,at,id,rank,score,winner) VALUES(?,?,?,?,?,?,?)')
-      for (const r of done.result) insert.run(match, done.kind, now, r.id, r.rank, r.score, Number(done.winners.includes(r.id)))
-    }
-    const o = arenaPos[kind]
-    for (const rp of room.players.values()) {
-      const c = online.get(rp.id)
-      if (!c || !rp.connected || !inMatch(room)) continue
-      inArena.add(rp.id)
-      const v = Math.hypot(rp.vx, rp.vz)
-      Object.assign(c.pose, { x: o.x + rp.x, z: o.z + rp.z, y: rp.y, yaw: rp.yaw,
-        state: rp.y > 0.1 ? 'jump' : v > 8 ? 'run' : v > 0.5 ? 'walk' : 'idle' })
-    }
-  }
-  for (const id of inArena) {
-    const c = online.get(id)
-    if (!c) inArena.delete(id)
-    else if (!arenaOf(id)) { inArena.delete(id); resetPlayer(c) }
   }
   try {
     if (festival.tick(now, participants(), id => {
@@ -896,19 +710,6 @@ setInterval(() => {
       ws.send(vehicles)
       c.vehicles = vehicles
     }
-  }
-  if (tick % 3 === 0) {
-    const views = Object.values(rooms).filter(r => r.players.size || r.queue.length).map(r => r.view(now))
-    if (views.length || arenaWasActive || tournament) {
-      // Interest-based: players in/queued for an arena and staff get 10 Hz, everyone else only a 1 Hz lobby summary.
-      const packet = JSON.stringify({ arena: views, tournament: tournament?.view() ?? null })
-      const slow = tick % 30 === 0
-      for (const [id, c] of online) {
-        const interested = c.watching || c.role !== 'PLAYER' || !!arenaOf(id) || views.some(v => v.queue.includes(id))
-        if ((interested || slow || !arenaWasActive) && c.ws.bufferedAmount < 32768) c.ws.send(packet)
-      }
-    }
-    arenaWasActive = views.length > 0 || !!tournament
   }
   if (tick % 30 === 0) {
     for (const id of voice.on) if (!online.has(id)) voice.leave(id, Date.now())
