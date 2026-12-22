@@ -167,8 +167,9 @@ export class Arena {
   }
   private live(p: Player, now: number) { return this.phase === 'playing' && now >= p.respawnAt && p.connected }
 
-  fire(id: number, now: number, aim: { yaw: number; pitch: number }) {
+  fire(id: number, now: number, aim: { yaw: number; pitch: number }, assist = false) {
     const p = this.players.get(id)
+    if (assist) aim = this.aimAt(id, now) ?? aim
     if (!p || this.kind !== 'mayhem' || !this.live(p, now)) return false
     if (now < p.fireAt || now < p.reloadAt || p.ammo <= 0) return false
     if (!Number.isFinite(aim.yaw) || !Number.isFinite(aim.pitch)) return false
@@ -182,6 +183,25 @@ export class Arena {
       dmg: kind === 'giant' ? 75 : 34 })
     if (!p.ammo) p.reloadAt = now + mayhem.reload * 1000, p.ammo = mayhem.mag
     return true
+  }
+  /** Aim that hits the nearest living opponent (used only for staff test mode; the server decides who may use it). */
+  aimAt(id: number, now: number) {
+    const me = this.players.get(id)
+    if (!me) return null
+    let best: Player | null = null, bd = Infinity
+    for (const o of this.players.values()) {
+      if (o.id === id || !o.connected || now < o.respawnAt || now < o.protectUntil) continue
+      const d = Math.hypot(o.x - me.x, o.z - me.z)
+      if (d < bd) { best = o; bd = d }
+    }
+    if (!best) return null
+    const yaw = Math.atan2(best.x - me.x, best.z - me.z)
+    let pitch = 0, err = Infinity
+    for (let p = -0.4; p <= 0.7; p += 0.002) { // ballistic search: land the snowball at chest height at that distance
+      const t = bd / (mayhem.ball * Math.cos(p)), y = 1.5 + mayhem.ball * Math.sin(p) * t - 4.9 * t * t
+      if (Math.abs(y - 1) < err) { err = Math.abs(y - 1); pitch = p }
+    }
+    return { yaw, pitch }
   }
   reload(id: number, now: number) {
     const p = this.players.get(id)

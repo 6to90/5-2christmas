@@ -11,6 +11,7 @@ import { arenaStore } from './arena-client'
 import { soloStore } from './solo-client'
 import { SoloOverlay } from './SoloGame'
 import { SkateHud } from './SkateHud'
+import { AdminTools } from './AdminTools'
 import { applyCamera, defaults, loadCamera, type CameraSettings } from './camera-settings'
 import { ambience } from './sfx'
 import { nearPortal, nearSeat, nearSkateStart, onBryantIce, seatTaken, secrets } from './park'
@@ -69,6 +70,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
   const [festival, setFestival] = useState<FestivalView>()
   const [online, setOnline] = useState<number[]>([])
   const foundSecrets = useRef(new Set<number>())
+  const adminShown = useRef(false)
   const runActive = useRef(false)
   const [run, setRun] = useState<{ ms: number; next: number; total: number; at: number } | null>(null)
   runActive.current = !!run
@@ -199,6 +201,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             if (m.staff) {
               input.watching = m.staff.watching
               setStaff(m.staff)
+              if (!adminShown.current && (m.staff.role === 'SUPER_ADMIN' || m.staff.role === 'OPERATOR')) { adminShown.current = true; show('관리') } // staff land on the control panel at login
             }
             if (m.records) {
               if (m.records.unlocked && input.festival?.unlocked === false) notify('편지와 오너먼트가 열렸어요!')
@@ -339,7 +342,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
     }
   }, [me.id, show])
   function fire() {
-    send({ type: 'arena', action: 'fire', yaw: input.yaw + Math.PI, pitch: -input.pitch })
+    send({ type: 'arena', action: 'fire', yaw: input.yaw + Math.PI, pitch: -input.pitch, assist: input.assist })
   }
   function throwSnow() {
     const angle = input.yaw + Math.PI
@@ -487,6 +490,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
               open={open}
               fail={fail}
               useLow={useLow}
+              staff={!!staff && staff.role !== 'PLAYER'}
             />
           </Graphics>
         )
@@ -585,6 +589,8 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             read={read}
           />
         )}
+        {panel === '관리' && staff && festival?.admin && data &&
+          <AdminTools send={send} online={online} self={me.id} name={n => data.people.find(p => p.id === n)?.name ?? '#' + n} />}
         {panel === '관리' && staff && festival?.admin && data &&
           <OperationsPanel staff={staff} people={data.people} online={online} self={me.id} send={send} watch={watch} now={festival.now} />}
         {festival && data && ['활동', '아케이드', '리더보드', '메시지 월', '친구', '시상식', '관리'].includes(panel) &&

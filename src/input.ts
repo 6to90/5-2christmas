@@ -9,6 +9,9 @@ export const input = {
   camera: { mode: 'free' as ViewMode, target: 0, car: 1, event: '' },
   keys: new Set<string>(),
   boost: false,
+  esp: false,
+  fly: false,
+  assist: false,
   joyX: 0,
   joyY: 0,
   lookX: 0,
@@ -63,6 +66,7 @@ export function movement(driving = false) {
     z: (-c * fw - s * rt) * scale,
     run: k.has('ShiftLeft') || k.has('ShiftRight') || input.boost || Math.hypot(input.joyX, input.joyY) >= 0.98,
     jump: !input.paused && !input.spectating && jump,
+    vy: input.fly ? Number(k.has('Space')) - Number(k.has('ControlLeft') || k.has('ControlRight') || k.has('KeyC')) : 0,
   }
 }
 if (typeof window !== 'undefined') Object.assign(window, { __input: input }) // diagnostics for QA

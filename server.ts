@@ -31,6 +31,7 @@ import {
   onSkate,
   trainDistance,
   updateTrain,
+  CAPACITY,
 } from './src/world.ts'
 
 const dev = process.env.NODE_ENV !== 'production'
@@ -142,7 +143,8 @@ const server = createServer(async (req, res) => {
     if (body.staff && (!adminCode || suppliedCode !== adminCode)) return reply(403, '운영자 인증을 확인해 주세요.')
     const secret = token(),
       expires = Date.now() + 7 * 86400000
-    const account = body.staff && invite === adminInvite && db.prepare('SELECT id FROM people WHERE invite=? AND name=?').get(invite, name)
+    // The admin code is the credential: it finds the admin account whatever nickname was typed (no more mismatch lock-out).
+    const account = body.staff && invite === adminInvite && db.prepare('SELECT id FROM people WHERE invite=?').get(invite)
     const result = account
       ? { ...db.prepare('UPDATE people SET session=?,expires=? WHERE id=?').run(hash(secret), expires, account.id), lastInsertRowid: account.id }
       : db.prepare('INSERT OR IGNORE INTO people(name,invite,session,expires) VALUES(?,?,?,?)')
@@ -151,7 +153,11 @@ const server = createServer(async (req, res) => {
       for (const [ticket, pending] of socketTickets) if (pending.session.id === account.id) socketTickets.delete(ticket)
       online.get(Number(account.id))?.ws.close(4001)
     }
-    if (!result.changes) return reply(409, '이미 사용 중인 이름이거나 정원이 찼습니다.')
+    if (!result.changes) {
+      if (db.prepare('SELECT 1 FROM people WHERE name=? COLLATE NOCASE').get(name)) return reply(409, '이미 사용 중인 이름이에요. 다른 이름으로 입장해 주세요.')
+      if (Number(db.prepare('SELECT COUNT(*) n FROM people').get()?.n) >= CAPACITY) return reply(409, '참가 정원이 가득 찼어요. 운영자에게 문의해 주세요.')
+      return reply(409, '입장할 수 없어요. 잠시 후 다시 시도해 주세요.')
+    }
     res.setHeader(
       'Set-Cookie',
       cookie +
@@ -189,6 +195,9 @@ type Client = {
   latency: number | null
   vehicles: string
   sit: number | null
+  fly: boolean
+  fvy: number
+  mult: number
   sx: number
   sz: number
   soloAt: number
@@ -245,6 +254,7 @@ function resetPlayer(c: Client) {
   c.jump = false
   Object.assign(c.pose, spawns[id - 1], { y: 0, state: 'idle' })
 }
+const controlFail = '요청을 확인해 주세요.'
 function control(c: Client, m: Record<string, unknown>, now: number) {
   const actor = c.pose.id
   const admin = c.role === 'SUPER_ADMIN' || c.role === 'OPERATOR'
@@ -301,6 +311,27 @@ function control(c: Client, m: Record<string, unknown>, now: number) {
     const room = rooms[m.value as ArenaKind]
     const result = action === 'arenaStart' ? room.start(now, true) : room.abort(now)
     return result
+  }
+  if (action === 'fly') { // staff avatar flight (noclip); never while in a vehicle, train or match
+    if (typeof m.value !== 'boolean') return controlFail
+    if (m.value && (c.ride || fleet.mounted(actor) || arenaOf(actor) || c.watching)) return '차량·열차·경기·관전 중에는 비행할 수 없어요.'
+    c.fly = m.value; c.fvy = 0
+    if (!m.value) c.vy = 0
+    return true
+  }
+  if (action === 'speed') {
+    if (typeof m.value !== 'number' || ![1, 2, 3].includes(m.value)) return controlFail
+    c.mult = m.value
+    return true
+  }
+  if (action === 'teleport') { // staff moves their own avatar next to a player (same landing rules as the map)
+    const other = typeof target === 'number' ? online.get(target) : undefined
+    if (!other || other === c || other.watching || c.ride || fleet.mounted(actor) || arenaOf(actor)) return '이동할 수 없는 대상이에요.'
+    const spot = { x: other.pose.x + 1.2, z: other.pose.z + 1.2 }
+    const [rx, rz] = c.fly ? [spot.x, spot.z] : resolve(spot.x, spot.z, other.pose.y)
+    Object.assign(c.pose, { x: rx, z: rz, y: Math.max(other.pose.y, height(rx, rz)) })
+    c.sx = c.sz = 0
+    return true
   }
   if (action === 'voiceMode' && (m.value === 'free' || m.value === 'one')) { voice.setMode(m.value, now); return true }
   if (action === 'voiceRelease') { voice.release(now); return true }
@@ -422,7 +453,10 @@ function receive(c: Client, m: Record<string, unknown>) {
     } else if (act === 'fire' || act === 'reload' || act === 'tackle' || act === 'trap') {
       if (!mine) return
       const aim = { yaw: Number(m.yaw), pitch: Number(m.pitch) }
-      if (act === 'fire') mine.fire(p.id, now, aim)
+      const staff = c.role === 'SUPER_ADMIN' || c.role === 'OPERATOR'
+      // Aim assist exists for staff test matches only: refused as soon as any regular participant is in the room.
+      const assist = act === 'fire' && m.assist === true && staff && [...mine.players.keys()].every(pid => online.get(pid)?.role !== 'PLAYER' && online.has(pid))
+      if (act === 'fire') mine.fire(p.id, now, aim, assist)
       else if (act === 'reload') mine.reload(p.id, now)
       else mine.action(p.id, act, now)
     } else return fail()
@@ -484,6 +518,7 @@ function receive(c: Client, m: Record<string, unknown>) {
     c.dx = x * (run ? 11 : 7)
     c.dz = z * (run ? 11 : 7)
     c.inp = { x, z, run, jump, slide: m.slide === true }
+    c.fvy = typeof m.vy === 'number' && Math.abs(m.vy) <= 1 ? m.vy : 0
     if (typeof m.yaw === 'number' && typeof m.pitch === 'number' && Number.isFinite(m.yaw) && Number.isFinite(m.pitch))
       c.aim = { yaw: m.yaw, pitch: m.pitch }
     c.jump ||= jump
@@ -609,6 +644,9 @@ server.on('upgrade', (req, socket, head) => {
         pingAt: 0,
         vehicles: '',
         sit: null,
+        fly: false,
+        fvy: 0,
+        mult: 1,
         sx: 0,
         sz: 0,
         soloAt: 0,
@@ -700,6 +738,18 @@ setInterval(() => {
       if (active && (c.dx || c.dz || c.jump)) c.sit = null
       else { p.state = 'sit'; continue }
     }
+    if (c.fly) {
+      if (c.ride || fleet.mounted(id) || (room && inMatch(room)) || c.role === 'PLAYER' || c.role === 'SPECTATOR') c.fly = false
+      else {
+        const sp = (c.inp.run ? 30 : 16) * c.mult
+        const [fx, fz] = boundary(p.x + (active ? c.inp.x : 0) * sp * dt, p.z + (active ? c.inp.z : 0) * sp * dt)
+        const ground = height(fx, fz)
+        Object.assign(p, { x: fx, z: fz, y: Math.min(200, Math.max(ground, p.y + (active ? c.fvy : 0) * sp * dt)), state: 'jump' })
+        if (active && (c.inp.x || c.inp.z)) p.yaw = Math.atan2(c.inp.x, c.inp.z)
+        c.vy = 0; c.sx = c.sz = 0
+        continue
+      }
+    }
     const vehicle = fleet.mounted(id)
     if (vehicle) {
       const drive = active && !festival.holdRace(id)
@@ -707,8 +757,8 @@ setInterval(() => {
       continue
     }
     if (c.ride && stepRider(c, online.values(), now, dt, active)) continue
-    const dx = active ? c.dx : 0,
-      dz = active ? c.dz : 0
+    const dx = active ? c.dx * c.mult : 0,
+      dz = active ? c.dz * c.mult : 0
     const ground = height(p.x, p.z)
     // Ice: velocity is integrated with inertia and low friction (src/skate.ts); the client only sends the wanted direction.
     const ice = onSkate(p.x, p.z)

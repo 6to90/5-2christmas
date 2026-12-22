@@ -1,4 +1,5 @@
 'use client'
+import { EspTag } from './Esp'
 import { ParkScene } from './ParkScene'
 import { ArenaScene } from './ArenaScene'
 import { Loader } from '@react-three/drei'
@@ -131,6 +132,7 @@ export default memo(function Game({
   fail,
   useLow,
   captureRef,
+  staff = false,
 }: {
   id: number
   online: number[]
@@ -143,6 +145,7 @@ export default memo(function Game({
   fail: () => void
   useLow: () => void
   captureRef: React.RefObject<(() => void) | null>
+  staff?: boolean
 }) {
   const player = useRef<Group>(null)
   const touch = matchMedia('(pointer: coarse)').matches
@@ -219,6 +222,7 @@ export default memo(function Game({
       >
         <Suspense fallback={null}>
           <ArenaScene />
+          {staff && online.filter(n => n !== id).map(n => <EspTag key={n} id={n} name={records.people.find(p => p.id === n)?.name || '#' + n} />)}
           <ParkScene />
           <Scene player={player} records={records} found={found} open={open} low={low} />
           <Avatars>

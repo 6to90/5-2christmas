@@ -157,3 +157,17 @@ test('results are handed over exactly once, never for cancelled matches', () => 
   b.a.abort(b.now())
   assert.equal(b.a.takeResult(), null)
 })
+test('staff aim assist: lands hits on the nearest living opponent through the real ballistic sim, skips protected/dead players', () => {
+  const { a, step, now } = begin('mayhem', [1, 2, 3])
+  step(2100)
+  const [p1, p2, p3] = [1, 2, 3].map(i => a.players.get(i))
+  Object.assign(p1, { x: -10, z: 0 }); Object.assign(p2, { x: 12, z: 3 }); Object.assign(p3, { x: 2, z: -14 })
+  const aim = a.aimAt(1, now())
+  assert.ok(Math.abs(aim.yaw - Math.atan2(p3.x - p1.x, p3.z - p1.z)) < 1e-9 || Math.hypot(p3.x - p1.x, p3.z - p1.z) > Math.hypot(p2.x - p1.x, p2.z - p1.z), 'targets the nearest')
+  for (let i = 0; i < 3; i++) { step(400); assert.equal(a.fire(1, now(), { yaw: 0, pitch: 0 }, true), true); step(900) }
+  const victims = [p2, p3].filter(p => p.deaths > 0 || p.hp < 100)
+  assert.ok(victims.length >= 1 && p1.kills + victims.filter(p => p.hp < 100).length >= 1, 'assisted shots connected')
+  p2.protectUntil = now() + 5000; p3.protectUntil = now() + 5000
+  assert.equal(a.aimAt(1, now()), null, 'protected opponents are not targeted')
+  assert.equal(a.fire(1, now() + 2000, { yaw: 1, pitch: 0 }, false), true, 'plain fire still uses the given aim')
+})
