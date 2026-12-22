@@ -36,8 +36,12 @@ export function initialize(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS wall_reports(id INTEGER REFERENCES wall ON DELETE CASCADE, reporter INTEGER REFERENCES people, PRIMARY KEY(id,reporter));
     CREATE TABLE IF NOT EXISTS player_reports(target INTEGER REFERENCES people, reporter INTEGER REFERENCES people, PRIMARY KEY(target,reporter));
     CREATE TABLE IF NOT EXISTS quiz(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, choices TEXT NOT NULL, answer INTEGER NOT NULL CHECK(answer BETWEEN 0 AND 3));
-    CREATE TABLE IF NOT EXISTS festival_badges(kind TEXT, id INTEGER REFERENCES people, PRIMARY KEY(kind,id));
-    CREATE TABLE IF NOT EXISTS race_records(id INTEGER REFERENCES people, elapsed INTEGER NOT NULL, finished INTEGER NOT NULL, PRIMARY KEY(id,finished));`)
+    CREATE TABLE IF NOT EXISTS race_records(id INTEGER REFERENCES people, elapsed INTEGER NOT NULL, finished INTEGER NOT NULL, PRIMARY KEY(id,finished));
+    DROP TABLE IF EXISTS festival_badges;
+    DROP TABLE IF EXISTS arena_results;
+    DROP TABLE IF EXISTS solo_results;
+    DROP TABLE IF EXISTS skate_records;
+    DROP TABLE IF EXISTS race_records;`)
   const votes = db.prepare("SELECT sql FROM sqlite_schema WHERE name='votes'").get()
   if (String(votes?.sql).includes('CHECK(category BETWEEN 0 AND 2)')) {
     db.exec('BEGIN IMMEDIATE')

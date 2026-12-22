@@ -163,20 +163,19 @@ export const FestivalScene = memo(function FestivalScene({ people }: { people: R
   useFrame(({ clock, camera }) => {
     const f = input.festival
     const at = performance.now()
-    const local = input.poses.get(input.self)
     const score = f?.event?.scores.find(s => s.id === input.self)
-    const race = f?.event?.kind === 'race' && f.event.phase === 'running' && score && !score.finish
+    const race = f?.event?.kind === 'race' && f.event.phase === 'running' && !f.event.pausedAt && score && !score.finish
     gates.current.visible = !!race
     if (race) {
       const [x, z] = raceGates[score.checkpoint]
       gates.current.position.set(x, height(x, z) + 1.25, z)
       gates.current.rotation.y = clock.elapsedTime
     }
-    const dance = f?.event?.kind === 'dance' && f.event.phase === 'running'
+    const dance = f?.event?.kind === 'dance' && f.event.phase === 'running' && !f.event.pausedAt
     lights.current.visible = !!dance && Math.hypot(camera.position.x - danceFloor.x, camera.position.z - danceFloor.z) < 45
     lights.current.rotation.y = clock.elapsedTime * 0.54
     loot.current.children.forEach((mesh, i) => {
-      mesh.visible = f?.event?.kind === 'treasure' && f.event.phase === 'running' && !!score && !score.found.includes(i)
+      mesh.visible = f?.event?.kind === 'treasure' && f.event.phase === 'running' && !f.event.pausedAt && !!score && !score.found.includes(i)
       mesh.rotation.y = clock.elapsedTime * 1.8
     })
     const c = f?.ceremony
@@ -184,7 +183,7 @@ export const FestivalScene = memo(function FestivalScene({ people }: { people: R
     const names = c?.winners.map(id => people.find(p => p.id === id)?.name ?? '').join(' · ')
     const line = c?.phase === 'winner' ? names || '발표된 수상자 없음' : c?.phase === 'finale' ? 'MERRY CHRISTMAS!'
       : c?.phase === 'countdown' ? String(count) : c?.phase === 'nominees' ? 'NOMINEES' : 'GALAXY CLASS'
-    const title = c && c.phase !== 'idle' && c.phase !== 'finale' && c.phase !== 'ended' ? awards[c.category] : 'CHRISTMAS AWARDS'
+    const title = c && c.phase !== 'idle' && c.phase !== 'finale' && c.phase !== 'ended' ? f?.categories[c.category]?.name ?? awards[c.category] : 'CHRISTMAS AWARDS'
     const key = title + line + Boolean(c?.pausedAt)
     if (key !== display.key) {
       const { ctx } = display
@@ -228,13 +227,13 @@ export const FestivalScene = memo(function FestivalScene({ people }: { people: R
     }
     const firstWinner = c?.winners[0]
     const recipient = firstWinner ? input.poses.get(firstWinner) : undefined
-    winner.current.visible = !!(c?.phase === 'winner' && local && Math.hypot(local.x - stage.x, local.z - stage.z) < 55)
+    winner.current.visible = !!(c?.phase === 'winner' && c.lighting && Math.hypot(camera.position.x - stage.x, camera.position.z - stage.z) < 55)
     const illuminated = recipient && Math.hypot(recipient.x - stage.x, recipient.z - stage.z) < 21 ? recipient : stage
     winner.current.target.position.set(illuminated.x, height(illuminated.x, illuminated.z), illuminated.z)
     winner.current.target.updateMatrixWorld()
     const effects = input.effects.filter(e => at - e.at < 330)
-    throws.current.count = effects.length
-    effects.forEach((e, i) => {
+    throws.current.count = Math.min(effects.length, throws.current.instanceMatrix.count)
+    effects.slice(0, throws.current.count).forEach((e, i) => {
       const t = (at - e.at) / 330
       batch.position.set(e.x + t * (e.toX - e.x), e.y + t * (e.toY - e.y) + 0.38 * Math.sin(t * Math.PI), e.z + t * (e.toZ - e.z))
       batch.rotation.set(0, 0, 0)

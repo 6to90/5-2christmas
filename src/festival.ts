@@ -10,7 +10,30 @@ export const games = {
 }
 
 export type GameKind = keyof typeof games
-export type Phase = 'lobby' | 'countdown' | 'running' | 'finished'
+export type Phase = 'lobby' | 'countdown' | 'running' | 'finished' | 'cancelled'
+export const program = {
+  explore: '자유 입장 및 도시 탐험', opening: '개막식', ...games, vote: '자유시간 및 최종 투표',
+  close: '투표 마감', awards: 'GRAND AWARDS', unlock: '오너먼트 및 편지 공개',
+  photo: '단체 사진 및 폐막식', break: '휴식',
+}
+export type Step = { kind: keyof typeof program; title: string; seconds: number }
+export const itinerary: Step[] = (['explore', 'opening', 'vote', 'close', 'awards', 'unlock', 'photo'] as const).map((kind, i) => ({
+  kind, title: program[kind], seconds: [15, 5, 10, 5, 25, 15, 5][i] * 60,
+}))
+export type Director = {
+  phase: 'draft' | 'ready' | 'scheduled' | 'running' | 'paused' | 'completed' | 'cancelled'
+  steps: Step[]
+  revision: number
+  starts: number
+  started: number
+  ends: number
+  pausedAt: number
+  index: number
+  automatic: boolean
+  rehearsal: boolean
+  announcement: string
+}
+export type Category = { name: string; candidates: number[] }
 export const arena = { x: festival.x + 8, z: festival.z + 12, r: 11 }
 export const wallSpot = { x: festival.x - 14, z: festival.z - 3 }
 export const danceFloor = { x: festival.x - 11, z: festival.z + 10, r: 5 }
@@ -36,22 +59,33 @@ export type Score = {
   found: number[]
 }
 export type Ceremony = {
-  phase: 'idle' | 'intro' | 'nominees' | 'countdown' | 'winner' | 'finale' | 'ended'
+  phase: 'idle' | 'opening' | 'intro' | 'nominees' | 'countdown' | 'winner' | 'finale' | 'ended'
   category: number
   ends: number
   pausedAt: number
   effect: number
+  lighting: boolean
+  manual: boolean
+  changedAt: number
+  presentation: 'reveal' | 'entrance' | 'trophy'
+  presented: number[]
   nominees: number[]
   winners: number[]
 }
 export type Question = { id: number; text: string; choices: string[] }
 export type AdminQuestion = Question & { answer: number }
 export type WallEntry = { id: number; author: string; text: string; pending?: boolean }
+export type ChatChannel = 'all' | 'near' | 'team' | 'staff' | 'notice'
+export const chatRange = 25
 export type FestivalView = {
   now: number
   admin: boolean
   voting: 'closed' | 'open' | 'ended'
   ceremony: Ceremony
+  director: Director & { notice: string; place: number }
+  categories: Category[]
+  unlocked: boolean
+  unlockAt: number
   trophies: { id: number; category: number }[]
   badges: GameKind[]
   raceBest: number | null
@@ -59,6 +93,8 @@ export type FestivalView = {
     kind: GameKind
     phase: Phase
     ends: number
+    pausedAt: number
+    previous?: { text: string; correct: string }
     scores: Score[]
     winners: number[]
     dispute?: string
@@ -67,8 +103,9 @@ export type FestivalView = {
     teamScore?: [number, number]
   } | null
   wall: WallEntry[]
-  chat: { id: number; text: string }[]
-  moderation?: { wall: (WallEntry & { reports: number })[]; letters: { id: number; text: string }[];
+  arcade: { id: number; wins: number }[]
+  chat: { id: number; text: string; ch: ChatChannel; at: number }[]
+  moderation?: { wall: (WallEntry & { reports: number })[]; letters: { id: number; author: number; text: string }[];
     reports: { target: number; count: number }[]; questions: AdminQuestion[]; errors: number }
 }
 export type FestivalEffect = { kind: 'throw'; x: number; y: number; z: number; toX: number; toY: number; toZ: number }

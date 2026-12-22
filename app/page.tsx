@@ -8,6 +8,7 @@ const Village = dynamic(() => import('../src/Village'), {
 })
 export default function Page() {
   const [me, setMe] = useState<{ id: number; name: string } | null>(null)
+  const [staff, setStaff] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
   function enter(form?: FormData) {
@@ -59,6 +60,13 @@ export default function Page() {
             required
           />
         </label>
+        <details onToggle={e => setStaff(e.currentTarget.open)}>
+          <summary>운영자 로그인</summary>
+          {staff && <label>운영 코드
+            <input name="staff" type="hidden" value="1" />
+            <input type="password" name="code" autoComplete="current-password" required maxLength={128} />
+          </label>}
+        </details>
         {error && <p role="alert">{error}</p>}
         <button className="gold" disabled={busy}>
           {busy ? '입장 확인 중…' : '마을 입장하기　→'}

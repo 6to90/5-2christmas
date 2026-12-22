@@ -5,24 +5,28 @@ import { Festival, validText as valid } from './src/festival-server.ts'
 import next from 'next'
 import { createServer, type IncomingMessage } from 'node:http'
 import { randomBytes, createHash } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { SEATS, nearSeat, standSpots } from './src/park.ts'
+import { Voice, cleanSignal } from './src/voice.ts'
+import { Operations, type Role } from './src/operations.ts'
+import { rideCommand, stepRider, type Rider } from './src/train.ts'
+import { letterCommand, letterRecords } from './src/letters.ts'
+import { DatabaseSync, backup } from 'node:sqlite'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
   arrival,
-  awards,
   counterAt,
-  ornaments,
   type Pose,
   getSpawns,
   height,
   resolve,
   places,
   boundary,
-  TRAIN_STOP,
-  TRAIN_DWELL,
+  onSkate,
   trainDistance,
-  trainPose,
   updateTrain,
+  CAPACITY,
 } from './src/world.ts'
 
 const dev = process.env.NODE_ENV !== 'production'
@@ -50,11 +54,18 @@ if (!dbPath)
   throw Error('Check GAME_DB')
 const adminCode = process.env.GAME_ADMIN_CODE
 const adminInvite = adminCode ? hash(adminCode) : null
-const adminName = process.env.GAME_ADMIN_NAME?.normalize('NFKC').trim().replace(/ +/g, ' ')
+if (dev && dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true })
 const db = new DatabaseSync(dbPath)
+if (!dev && dbPath !== ':memory:' && db.prepare("SELECT 1 FROM sqlite_schema WHERE name='people'").get()
+    && !db.prepare("SELECT 1 FROM sqlite_schema WHERE name='audit_log'").get()) {
+  await backup(db, dbPath + '.pre-omega-' + Date.now())
+}
 initialize(db)
 const festival = new Festival(db)
-
+const ops = new Operations(db)
+function roleFor(id: number, invite: unknown): Role {
+  return adminInvite && invite === adminInvite ? 'SUPER_ADMIN' : ops.role(id)
+}
 function session(req: IncomingMessage) {
   const raw = req.headers.cookie
     ?.split(/;\s*/)
@@ -69,7 +80,7 @@ function session(req: IncomingMessage) {
       id: Number(row.id),
       name: String(row.name),
       expires: Number(row.expires),
-      admin: row.invite === adminInvite || (adminName ? String(row.name) === adminName : false),
+      role: roleFor(Number(row.id), row.invite),
     }
 }
 type Session = NonNullable<ReturnType<typeof session>>
@@ -104,6 +115,7 @@ const server = createServer(async (req, res) => {
   try {
     if (req.method === 'GET') {
       const s = session(req)
+      if (s && ops.active(s.id, 'ban')) return reply(403, '접속이 제한되었습니다. 운영자에게 문의해 주세요.')
       if (s && limited(req, 'ticket', 120)) return reply(429, '잠시 후 다시 연결해 주세요.')
       return reply(200, s ? { id: s.id, name: s.name, ticket: issueSocketTicket(s) } : null)
     }
@@ -123,12 +135,24 @@ const server = createServer(async (req, res) => {
       return reply(400, '닉네임은 글자, 숫자, 공백, _ 또는 -로 20자까지 입력해 주세요.')
     const suppliedCode = typeof body.code === 'string' ? body.code.trim() : ''
     const invite = adminCode && suppliedCode === adminCode ? adminInvite! : hash(token())
+    if (body.staff && (!adminCode || suppliedCode !== adminCode)) return reply(403, '운영자 인증을 확인해 주세요.')
     const secret = token(),
       expires = Date.now() + 7 * 86400000
-    const result = db
-      .prepare('INSERT OR IGNORE INTO people(name,invite,session,expires) VALUES(?,?,?,?)')
-      .run(name, invite, hash(secret), expires)
-    if (!result.changes) return reply(409, '이미 사용 중인 이름이거나 정원이 찼습니다.')
+    // The admin code is the credential: it finds the admin account whatever nickname was typed (no more mismatch lock-out).
+    const account = body.staff && invite === adminInvite && db.prepare('SELECT id FROM people WHERE invite=?').get(invite)
+    const result = account
+      ? { ...db.prepare('UPDATE people SET session=?,expires=? WHERE id=?').run(hash(secret), expires, account.id), lastInsertRowid: account.id }
+      : db.prepare('INSERT OR IGNORE INTO people(name,invite,session,expires) VALUES(?,?,?,?)')
+          .run(name, invite, hash(secret), expires)
+    if (account) {
+      for (const [ticket, pending] of socketTickets) if (pending.session.id === account.id) socketTickets.delete(ticket)
+      online.get(Number(account.id))?.ws.close(4001)
+    }
+    if (!result.changes) {
+      if (db.prepare('SELECT 1 FROM people WHERE name=? COLLATE NOCASE').get(name)) return reply(409, '이미 사용 중인 이름이에요. 다른 이름으로 입장해 주세요.')
+      if (Number(db.prepare('SELECT COUNT(*) n FROM people').get()?.n) >= CAPACITY) return reply(409, '참가 정원이 가득 찼어요. 운영자에게 문의해 주세요.')
+      return reply(409, '입장할 수 없어요. 잠시 후 다시 시도해 주세요.')
+    }
     res.setHeader(
       'Set-Cookie',
       cookie +
@@ -156,14 +180,33 @@ type Client = {
   vy: number
   gesture: Pose['state']
   end: number
-  ride: number
+  ride: Rider | null
   travel: number
   alive: boolean
   brake: boolean
-  admin: boolean
+  role: Role
+  watching: boolean
+  pingAt: number
+  latency: number | null
   vehicles: string
+  sit: number | null
+  fly: boolean
+  fvy: number
+  mult: number
+  sx: number
+  sz: number
+  inp: { x: number; z: number; run: boolean; jump: boolean; slide: boolean }
+  aim: { yaw: number; pitch: number }
 }
 const online = new Map<number, Client>()
+const iceServers = (() => {
+  try { return JSON.parse(process.env.GAME_ICE_SERVERS ?? '') as object[] } catch { return [{ urls: 'stun:stun.l.google.com:19302' }] }
+})()
+const voice = new Voice({
+  pose: id => { const c = online.get(id); return c && !c.watching ? c.pose : undefined },
+  team: id => festival.teamOf(id),
+  muted: id => !!ops.active(id, 'mute'),
+})
 const fleet = new Fleet()
 const saved = new Map<number, Pose>()
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false })
@@ -171,18 +214,100 @@ let recordsPending = false
 function broadcastRecords() {
   const people = db.prepare('SELECT id,name FROM people').all()
   const memories = db.prepare('SELECT * FROM memories').all()
-  const letters = db.prepare('SELECT * FROM letters').all()
+  const mail = letterRecords(db, festival.unlocked)
   const ranks = festival.publicRecords()
-  const votes = db.prepare('SELECT id,category FROM votes').all()
-  const payloads = new Map<string, string>()
+  const votes = festival.ballots()
   for (const [id, c] of online) {
     const voted = votes.filter((v) => v.id === id).map((v) => v.category)
-    const key = voted.join()
-    if (!payloads.has(key))
-      payloads.set(key, JSON.stringify({ records: { people, memories, letters, ranks, voted } }))
     if (c.ws.bufferedAmount > 512 * 1024) c.ws.close(1013)
-    else c.ws.send(payloads.get(key)!)
+    else c.ws.send(JSON.stringify({ records: { people, memories, ...mail(id, c.role !== 'SPECTATOR'), ranks, voted } }))
   }
+}
+function participants() {
+  return Array.from(online.values()).filter(c => !c.watching).map(c => c.pose)
+}
+function resetPlayer(c: Client) {
+  const id = c.pose.id
+  fleet.release(id)
+  festival.exclude(id)
+  c.ride = null
+  c.sit = null
+  c.sx = c.sz = 0
+  c.last = c.vy = c.end = 0
+  c.jump = false
+  Object.assign(c.pose, spawns[id - 1], { y: 0, state: 'idle' })
+}
+const controlFail = '요청을 확인해 주세요.'
+function control(c: Client, m: Record<string, unknown>, now: number) {
+  const actor = c.pose.id
+  const admin = c.role === 'SUPER_ADMIN' || c.role === 'OPERATOR'
+  const { type, action, target } = m
+  if (type === 'observe') {
+    if (c.role === 'PLAYER' || typeof m.active !== 'boolean' || (c.role === 'SPECTATOR' && !m.active))
+      return '관전 권한을 확인하세요.'
+    if (c.watching !== m.active) resetPlayer(c)
+    c.watching = m.active
+    return true
+  }
+  if (!admin) return '관리자만 실행할 수 있어요.'
+  if (type === 'manage') {
+    if (typeof target !== 'number' || !Number.isSafeInteger(target)) return '대상을 선택하세요.'
+    const person = db.prepare('SELECT invite FROM people WHERE id=?').get(target)
+    if (!person) return '등록되지 않은 참가자입니다.'
+    const other = online.get(target)
+    const result = ops.manage(actor, c.role, target, roleFor(target, person.invite), m, !!other)
+    if (result !== true) return result
+    if (action === 'role' || action === 'ban' || action === 'kick') {
+      for (const [key, entry] of socketTickets) if (entry.session.id === target) socketTickets.delete(key)
+      festival.exclude(target)
+      saved.delete(target)
+      if (other) {
+        resetPlayer(other)
+        online.delete(target)
+        other.ws.close(action === 'role' ? 4010 : action === 'ban' ? 4005 : 4004)
+      }
+    } else if (other && (action === 'warn' || action === 'mute' || action === 'spawn')) {
+      if (action === 'spawn') resetPlayer(other)
+      other.ws.send(JSON.stringify({ error: '운영자 안내 · ' + m.reason }))
+    }
+    return true
+  }
+  if (action === 'deleteLetter' || action === 'reviewLetter' || action === 'dismissLetter') {
+    if (c.role !== 'SUPER_ADMIN') return '총관리자만 처리할 수 있습니다.'
+    return letterCommand(db, actor, true, m, festival.unlocked)
+  }
+  // Staff movement tools (fly, speed, teleport) are never available during ranked activity, so they cannot distort records or scores.
+  if ((action === 'fly' || action === 'speed' || action === 'teleport') && m.value !== false && m.value !== 1 &&
+      festival.inMatch(actor))
+    return '기록 도전이나 이벤트 참가 중에는 비행·속도·순간이동을 쓸 수 없어요.'
+  if (action === 'fly') { // staff avatar flight (noclip); never while in a vehicle, train or match
+    if (typeof m.value !== 'boolean') return controlFail
+    if (m.value && (c.ride || fleet.mounted(actor) || c.watching)) return '차량·열차·관전 중에는 비행할 수 없어요.'
+    c.fly = m.value; c.fvy = 0
+    if (!m.value) c.vy = 0
+    return true
+  }
+  if (action === 'speed') {
+    if (typeof m.value !== 'number' || ![1, 2, 3].includes(m.value)) return controlFail
+    c.mult = m.value
+    return true
+  }
+  if (action === 'teleport') { // staff moves their own avatar next to a player (same landing rules as the map)
+    const other = typeof target === 'number' ? online.get(target) : undefined
+    if (!other || other === c || other.watching || c.ride || fleet.mounted(actor)) return '이동할 수 없는 대상이에요.'
+    const spot = { x: other.pose.x + 1.2, z: other.pose.z + 1.2 }
+    const [rx, rz] = c.fly ? [spot.x, spot.z] : resolve(spot.x, spot.z, other.pose.y)
+    Object.assign(c.pose, { x: rx, z: rz, y: Math.max(other.pose.y, height(rx, rz)) })
+    c.sx = c.sz = 0
+    return true
+  }
+  if (action === 'voiceMode' && (m.value === 'free' || m.value === 'one')) { voice.setMode(m.value, now); return true }
+  if (action === 'voiceRelease') { voice.release(now); return true }
+  if (action === 'removeChat' && typeof target === 'number') {
+    festival.chat = festival.chat.filter(entry => entry.id !== target)
+    return true
+  }
+  return festival.command(c.pose, true, m, now, participants(), () => {}) ?? '지원하지 않는 명령입니다.'
 }
 function receive(c: Client, m: Record<string, unknown>) {
   const { pose: p, ws } = c,
@@ -190,6 +315,65 @@ function receive(c: Client, m: Record<string, unknown>) {
   const fail = (message = '요청을 확인해 주세요.') => ws.send(JSON.stringify({ error: message }))
   if (!m || typeof m !== 'object' || 'id' in m) return fail()
   const { type, x, z, run, jump, index } = m
+  if (type === 'admin' || type === 'observe' || type === 'manage') {
+    const action = typeof m.action === 'string' && /^[a-zA-Z]{1,32}$/.test(m.action) ? m.action : type
+    let target = typeof m.target === 'number' && Number.isSafeInteger(m.target) ? m.target : null
+    if (typeof index === 'number' && Number.isSafeInteger(index)) {
+      if (action.endsWith('Letter')) target = Number(db.prepare('SELECT author FROM letter_reports WHERE id=?').get(index)?.author) || null
+      if (action === 'dismissReport') target = index
+    }
+    const reason = type === 'manage' && valid(m.reason, 140) ? m.reason : ''
+    let result
+    try {
+      result = control(c, m, now)
+    } finally {
+      ops.log(p.id, action, target, reason, result === undefined ? 'server' : typeof result === 'string' ? 'denied' : null)
+    }
+    if (typeof result === 'string') return fail(result)
+    if (type === 'admin') recordsPending = true
+    ws.send(JSON.stringify({ ok: type, ...(typeof result === 'object' ? result : {}) }))
+    return
+  }
+  if (c.watching) return
+  if (type === 'sit') {
+    if (c.sit !== null) {
+      const s = SEATS[c.sit]
+      const spot = standSpots(s).find(q => { const [rx, rz] = resolve(q.x, q.z, p.y); return rx === q.x && rz === q.z }) ?? standSpots(s)[0]
+      Object.assign(p, { x: spot.x, z: spot.z, y: height(spot.x, spot.z), state: 'idle' })
+      c.sit = null
+      return
+    }
+    if (c.ride || fleet.mounted(p.id)) return fail('차량, 열차에서 나온 뒤 앉을 수 있어요.')
+    const seat = nearSeat(p.x, p.z)
+    if (!seat) return fail('앉을 수 있는 의자 가까이에서 눌러 주세요.')
+    if ([...online.values()].some(o => o.sit === seat.id)) return fail('이미 누군가 앉아 있어요.')
+    Object.assign(p, { x: seat.x, z: seat.z, y: height(seat.x, seat.z), yaw: seat.yaw, state: 'sit' })
+    c.sit = seat.id
+    c.dx = c.dz = c.vy = 0
+    return
+  }
+  if (type === 'voice') {
+    const action = m.action
+    if (action === 'on' || action === 'off') voice.enable(p.id, action === 'on', now)
+    else if (action === 'floor') {
+      const result = m.value === 'release' ? voice.release(now, p.id) : voice.request(p.id, now)
+      if (typeof result === 'string') return fail(result)
+    } else if (action === 'signal' && typeof m.to === 'number' && Number.isSafeInteger(m.to) && cleanSignal(m.data)) {
+      const peer = online.get(m.to)
+      if (!peer || !voice.canLink(p.id, m.to)) return fail('음성 연결 대상을 확인해 주세요.')
+      peer.ws.send(JSON.stringify({ voice: { signal: { from: p.id, data: cleanSignal(m.data) } } }))
+    } else return fail()
+    return
+  }
+  if ((type === 'chat' || type === 'wall' && m.action === 'write') && ops.active(p.id, 'mute'))
+    return fail('현재 채팅이 제한되어 있습니다.')
+  if (type === 'letter') {
+    const result = letterCommand(db, p.id, false, m, festival.unlocked)
+    if (typeof result === 'string') return fail(result)
+    recordsPending = true
+    ws.send(JSON.stringify({ ok: type }))
+    return
+  }
   const vehicle = fleet.mounted(p.id)
   if (type === 'drive') {
     if (!vehicle || typeof x !== 'number' || typeof z !== 'number' ||
@@ -222,11 +406,16 @@ function receive(c: Client, m: Record<string, unknown>) {
       return fail()
     c.dx = x * (run ? 11 : 7)
     c.dz = z * (run ? 11 : 7)
+    c.inp = { x, z, run, jump, slide: m.slide === true }
+    c.fvy = typeof m.vy === 'number' && Math.abs(m.vy) <= 1 ? m.vy : 0
+    if (typeof m.yaw === 'number' && typeof m.pitch === 'number' && Number.isFinite(m.yaw) && Number.isFinite(m.pitch))
+      c.aim = { yaw: m.yaw, pitch: m.pitch }
     c.jump ||= jump
     c.last = now
     return
   }
   if (type === 'travel' && typeof index === 'number' && Number.isInteger(index) && places[index]) {
+    if (c.ride) return fail('역에서 하차한 뒤 이동해 주세요.')
     if (vehicle) return fail('차량에서 내린 뒤 이동해 주세요.')
     if (!festival.canTravel(p.id) || now < c.travel) return fail('이벤트가 끝나거나 잠시 기다린 뒤 이동해 주세요.')
     const target =
@@ -234,31 +423,27 @@ function receive(c: Client, m: Record<string, unknown>) {
         ? spawns[p.id - 1]
         : arrival(
             index,
-            Array.from(online.values(), (v) => v.pose).filter((v) => v !== p),
+            participants().filter((v) => v !== p),
           )
     Object.assign(p, {
       x: target.x,
       z: target.z,
       y: height(target.x, target.z),
-      yaw: index >= 11 ? 0 : index === 1 ? -Math.PI / 2 : Math.PI,
+      yaw: index === 21 ? -Math.PI / 2 : index === 22 || index === 20 ? Math.PI : index >= 11 ? 0 : index === 1 ? -Math.PI / 2 : Math.PI,
     })
     c.travel = now + 800
-    c.last = c.vy = c.ride = 0
+    c.last = c.vy = 0
     c.jump = false
     return
   }
   if (type === 'ride' && !vehicle && festival.canTravel(p.id)) {
-    if (c.ride !== 0) {
-      if (c.ride > 0 && trainDistance(now / 1000) !== TRAIN_STOP) return fail('역에 도착하면 내릴 수 있어요.')
-      c.ride = 0
-      Object.assign(p, { x: -62, y: 0, z: -48 })
-      return
-    }
-    if (Math.hypot(p.x + 62, p.z + 48) < 4) {
-      c.ride = -1
-      return
-    }
+    const error = rideCommand(c, m, online.values(), now)
+    if (error) return fail(error)
+    c.last = c.vy = c.end = 0
+    c.jump = false
+    return
   }
+  if (c.ride && type === 'festival') return fail('하차한 뒤 참가해 주세요.')
   if (type === 'wave' || type === 'celebrate' || type === 'bell' || type === 'cookie') {
     if (c.end > now) return
     if (type === 'bell' || type === 'cookie') {
@@ -271,7 +456,9 @@ function receive(c: Client, m: Record<string, unknown>) {
     c.end = now + 1800
     return
   }
-  const handled = festival.command(p, c.admin, m, now, Array.from(online.values(), other => other.pose), effect => {
+  if (type === 'festival' && (c.fly || c.mult !== 1) && ['join', 'collect', 'throw', 'answer', 'dance'].includes(String(m.action)))
+    return fail('관리자 비행·속도 도구를 끄고 참가해 주세요.')
+  const handled = festival.command(p, false, m, now, participants(), effect => {
     const packet = JSON.stringify({ effect })
     for (const peer of online.values()) if (peer.ws.bufferedAmount < 32768) peer.ws.send(packet)
   })
@@ -281,7 +468,6 @@ function receive(c: Client, m: Record<string, unknown>) {
       c.gesture = index === 1 ? 'danceSpin' : 'dance'
       c.end = now + 9000
     }
-    if (type === 'admin' && m.action === 'deleteLetter') recordsPending = true
     if (type !== 'festival' || m.action !== 'throw') ws.send(JSON.stringify({ ok: type }))
     return
   }
@@ -291,26 +477,14 @@ function receive(c: Client, m: Record<string, unknown>) {
       .prepare('INSERT OR IGNORE INTO memories VALUES(?,?,?)')
       .run(p.id, m.title.trim().normalize(), m.story.trim()).changes
   } else if (
-    type === 'letter' &&
-    valid(m.message, 500) &&
-    typeof index === 'number' &&
-    Number.isInteger(index) &&
-    ornaments[index]
-  ) {
-    changes = db.prepare(`INSERT INTO letters VALUES(?,?,?) ON CONFLICT(id)
-      DO UPDATE SET icon=excluded.icon,message=excluded.message`).run(p.id, index, m.message.trim()).changes
-  } else if (
     type === 'vote' &&
     festival.voting === 'open' &&
     typeof index === 'number' &&
     Number.isInteger(index) &&
-    awards[index] &&
     typeof m.candidate === 'number' &&
     Number.isInteger(m.candidate)
   ) {
-    changes = db
-      .prepare('INSERT OR IGNORE INTO votes SELECT ?,?,id FROM people WHERE id=?')
-      .run(p.id, index, m.candidate).changes
+    changes = festival.vote(p.id, index, m.candidate)
   } else return fail()
   if (!changes) return fail('이미 제출했거나 유효하지 않은 후보입니다.')
   recordsPending = true
@@ -329,9 +503,9 @@ server.on('upgrade', (req, socket, head) => {
     const pending = ticket ? socketTickets.get(ticket) : undefined
     if (ticket) socketTickets.delete(ticket)
     const s = pending && pending.expires > Date.now() ? pending.session : ticket ? undefined : session(req)
-    if (!s) return reject()
+    if (!s || s.expires <= Date.now() || ops.active(s.id, 'ban')) return reject()
     sockets.handleUpgrade(req, socket, head, (ws) => {
-      const { id, expires, admin } = s
+      const { id, expires, role } = s
       const old = online.get(id)
       old?.ws.close(4001, 'duplicate')
       if (old) festival.away(id)
@@ -351,12 +525,23 @@ server.on('upgrade', (req, socket, head) => {
         jump: false,
         gesture: 'idle',
         end: 0,
-        ride: 0,
+        ride: null,
         travel: 0,
         alive: true,
         brake: false,
-        admin,
+        role,
+        watching: role === 'SPECTATOR',
+        latency: null,
+        pingAt: 0,
         vehicles: '',
+        sit: null,
+        fly: false,
+        fvy: 0,
+        mult: 1,
+        sx: 0,
+        sz: 0,
+        inp: { x: 0, z: 0, run: false, jump: false, slide: false },
+        aim: { yaw: 0, pitch: 0 },
       }
       online.set(id, c)
       saved.delete(id)
@@ -367,9 +552,11 @@ server.on('upgrade', (req, socket, head) => {
         else saved.delete(id)
         fleet.release(id)
         festival.away(id)
+        voice.leave(id, Date.now())
         online.delete(id)
       })
       ws.on('pong', () => {
+        if (c.pingAt) c.latency = Math.round(performance.now() - c.pingAt)
         c.alive = true
       })
       let start = Date.now(),
@@ -400,10 +587,12 @@ setInterval(() => {
   for (const { ws, alive } of online.values()) if (!alive) ws.terminate()
   for (const c of online.values()) {
     c.alive = false
+    c.pingAt = performance.now()
     c.ws.ping()
   }
 }, 10000).unref()
 
+let cpuAt = performance.now(), cpuLast = process.cpuUsage()
 let tick = 0,
   previous = performance.now()
 setInterval(() => {
@@ -411,7 +600,7 @@ setInterval(() => {
     dt = Math.min(0.05, (t - previous) / 1000),
     now = Date.now()
   previous = t
-  if (!online.size) return
+  if (!online.size && (tick = (tick + 1) % 15)) return
   const train = trainDistance(now / 1000)
   updateTrain(train)
   for (const [id, c] of online) {
@@ -423,42 +612,47 @@ setInterval(() => {
       continue
     }
     const p = c.pose
-    const active = now - c.last < 450
+    if (c.watching) continue
+    const active = now - c.last < 450 && !festival.frozen(id)
+    if (c.sit !== null) {
+      if (active && (c.dx || c.dz || c.jump)) c.sit = null
+      else { p.state = 'sit'; continue }
+    }
+    if (c.fly) {
+      if (c.ride || fleet.mounted(id) || c.role === 'PLAYER' || c.role === 'SPECTATOR') c.fly = false
+      else {
+        const sp = (c.inp.run ? 30 : 16) * c.mult
+        const [fx, fz] = boundary(p.x + (active ? c.inp.x : 0) * sp * dt, p.z + (active ? c.inp.z : 0) * sp * dt)
+        const ground = height(fx, fz)
+        Object.assign(p, { x: fx, z: fz, y: Math.min(200, Math.max(ground, p.y + (active ? c.fvy : 0) * sp * dt)), state: 'jump' })
+        if (active && (c.inp.x || c.inp.z)) p.yaw = Math.atan2(c.inp.x, c.inp.z)
+        c.vy = 0; c.sx = c.sz = 0
+        continue
+      }
+    }
     const vehicle = fleet.mounted(id)
     if (vehicle) {
       const drive = active && !festival.holdRace(id)
       fleet.step(vehicle, p, drive ? c.dz : 0, drive ? c.dx : 0, !drive || c.brake, dt)
       continue
     }
-    if (c.ride === -1) {
-      if (train === TRAIN_STOP) c.ride = now
-      else {
-        p.state = 'wait'
-        continue
-      }
-    }
-    if (c.ride > 0) {
-      if (train !== TRAIN_STOP || now - c.ride < TRAIN_DWELL * 1000) {
-        const car = trainPose[1 + ((p.id - 1) % 3)]
-        const row = Math.floor((p.id - 1) / 3)
-        const side = row % 2 ? 0.66 : -0.66
-        const along = (Math.floor(row / 2) - 3) * 0.62
-        const s = Math.sin(car.yaw), co = Math.cos(car.yaw)
-        Object.assign(p, { x: car.x + s * along + co * side, z: car.z + co * along - s * side,
-          yaw: car.yaw, y: 1.55, state: 'ride' })
-        continue
-      }
-      c.ride = 0
-      Object.assign(p, { x: -62, y: 0, z: -48 })
-    }
-    const dx = active ? c.dx : 0,
-      dz = active ? c.dz : 0
-    if (dx || dz) p.yaw = Math.atan2(dx, dz)
+    if (c.ride && stepRider(c, online.values(), now, dt, active)) continue
+    const dx = active ? c.dx * c.mult : 0,
+      dz = active ? c.dz * c.mult : 0
     const ground = height(p.x, p.z)
+    const ice = false
+    const speed = Math.hypot(c.sx, c.sz)
+    if (ice && speed > .6) p.yaw = Math.atan2(c.sx, c.sz)
+    else if (dx || dz) p.yaw = Math.atan2(dx, dz)
     if (active && c.jump && p.y <= ground + 0.04) c.vy = 9.5
     c.jump = false
-    const [x, z] = boundary(p.x + dx * dt, p.z + dz * dt)
+    const [ox, oz] = [p.x, p.z]
+    const [x, z] = boundary(p.x + (ice ? c.sx : dx) * dt, p.z + (ice ? c.sz : dz) * dt)
     ;[p.x, p.z] = resolve(x, z, p.y)
+    if (ice) { // hitting the fence or another obstacle costs most of the speed
+      const ax = (p.x - ox) / dt, az = (p.z - oz) / dt
+      if (Math.hypot(ax - c.sx, az - c.sz) > 1.5) { c.sx = ax * .35; c.sz = az * .35 }
+    }
     const floor = height(p.x, p.z)
     c.vy -= 28 * dt
     p.y = Math.max(floor, p.y + c.vy * dt)
@@ -470,6 +664,8 @@ setInterval(() => {
           ? c.vy > 0
             ? 'jump'
             : 'fall'
+          : ice && speed > .4
+            ? 'skate'
           : Math.hypot(dx, dz) > 7.1
             ? 'run'
             : dx || dz
@@ -477,16 +673,17 @@ setInterval(() => {
               : festival.dancing(p) ? 'dance' : 'idle'
   }
   try {
-    if (festival.tick(now, Array.from(online.values(), c => c.pose), id => {
+    if (festival.tick(now, participants(), id => {
       fleet.release(id)
       const c = online.get(id)!
-      c.ride = c.last = c.vy = c.end = 0
+      c.ride = null
+      c.last = c.vy = c.end = 0
       c.jump = false
     })) recordsPending = true
   } catch {
     festival.errors++
   }
-  if (++tick % 3) return
+  if (!online.size || ++tick % 3) return
   if (recordsPending) {
     recordsPending = false
     try {
@@ -498,7 +695,7 @@ setInterval(() => {
   }
   const frame = encodeFrame(
     train,
-    Array.from(online.values(), (c) => c.pose),
+    participants(),
   )
   const vehicles = JSON.stringify({ vehicles: fleet.vehicles })
   let view: ReturnType<Festival['view']> | undefined
@@ -514,8 +711,31 @@ setInterval(() => {
       c.vehicles = vehicles
     }
   }
-  if (view) for (const [id, { ws, admin }] of online) {
-    if (ws.bufferedAmount < 32768) ws.send(JSON.stringify({ festival: view(id, admin) }))
+  if (tick % 30 === 0) {
+    for (const id of voice.on) if (!online.has(id)) voice.leave(id, Date.now())
+    voice.tick(Date.now())
+    for (const [id, c] of online) if (!c.watching && c.ws.bufferedAmount < 32768)
+      c.ws.send(JSON.stringify({ voice: { on: voice.on.has(id), peers: voice.peers(id), allowed: voice.linkable(id), mode: voice.mode, speaker: voice.speaker, iceServers } }))
+  }
+  if (view) {
+    const usage = process.cpuUsage(cpuLast)
+    const cpu = Math.round((usage.user + usage.system) / (t - cpuAt) / 10)
+    cpuLast = process.cpuUsage()
+    cpuAt = t
+    for (const [id, c] of online) {
+      if (c.ws.bufferedAmount >= 32768) continue
+      const admin = c.role === 'SUPER_ADMIN' || c.role === 'OPERATOR'
+      const packet = view(id, admin, c.pose)
+      c.ws.send(JSON.stringify({ festival: packet }))
+      if (c.role !== 'PLAYER') {
+        try {
+          const staff = { role: c.role, watching: c.watching, connected: [...online.keys()],
+            latency: c.latency, cpu, rss: Math.round(process.memoryUsage().rss / 1048576),
+            ...(admin ? ops.dashboard() : {}) }
+          c.ws.send(JSON.stringify({ staff }))
+        } catch { festival.errors++ }
+      }
+    }
   }
 }, 1000 / 30)
 server.listen(port, host, () => console.info('Village listening on', port))

@@ -25,7 +25,7 @@ test('뉴욕 광장과 마켓 거리, 브루클린 골목', async ({ page }, inf
     await expect(page.locator('#game canvas')).toBeVisible({ timeout: 25000 })
     for (const [title, file] of [
       ['미드타운', 'plaza'],
-      ['브라이언트', 'market'],
+      ['브라이언트 크리스마스 마켓', 'market'],
       ['브루클린', 'brooklyn'],
       ['윈터 빌리지', 'avenue'],
       ['아이스링크', 'rink'],
@@ -54,10 +54,11 @@ test('뉴욕 광장과 마켓 거리, 브루클린 골목', async ({ page }, inf
     await expect(page.locator('.hud small')).toContainText('미드타운')
     await Promise.all(
       invites.slice(1).map(async (_, i) => {
-        const { cookie } = await enter(origin, i + 1)
+        const { cookie } = await enter(origin, i)
         const ws = new WebSocket(origin.replace('http', 'ws') + '/live', { origin, headers: { cookie } })
         sockets.push(ws)
         await once(ws, 'open')
+        if (!i) ws.send(JSON.stringify({ type: 'admin', action: 'unlock', value: 'open' }))
       }),
     )
     await expect(page.locator('.hud span')).toContainText('40명')

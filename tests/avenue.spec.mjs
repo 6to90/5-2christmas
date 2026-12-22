@@ -71,11 +71,15 @@ test('26 Chromium sessions walk through the market gate onto the ice', async ({ 
       .poll(
         () =>
           observers.every(
-            (s) => s.poses.length === 26 && s.poses.every((p) => p.z > 211 && p.z < 259 && p.state === 'idle'),
+            // The rink is a skating surface now: after the walk-in the skaters glide to a stop (idle) near the rink's far end.
+            (s) => s.poses.length === 26 && s.poses.every((p) => p.z > 211 && p.z < 262 && ['idle', 'skate'].includes(p.state)),
           ),
         { timeout: 20000 },
       )
       .toBe(true)
+    await expect
+      .poll(() => observers.every((s) => s.poses.every((p) => p.state === 'idle')), { timeout: 30000 })
+      .toBe(true) // friction brings every skater to rest
     console.log('26 native WebSockets on rink, minimum frames', Math.min(...observers.map((s) => s.frames)))
   } finally {
     await Promise.allSettled(pages.map((p) => p.close()))

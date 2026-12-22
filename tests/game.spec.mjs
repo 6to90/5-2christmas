@@ -20,7 +20,7 @@ test('입장, 화면 크기, 두 접속자, 이벤트와 새로고침', async ({
       const states = new Set()
       page.on('websocket', (socket) =>
         socket.on('framereceived', ({ payload }) => {
-          if (!socket.url().endsWith('/live')) return
+          if (new URL(socket.url()).pathname !== '/live') return
           if (typeof payload === 'string') return
           const pose = decodeFrame(payload).poses?.find((p) => p.id === i + 1)
           if (pose) states.add(pose.state)
@@ -48,6 +48,10 @@ test('입장, 화면 크기, 두 접속자, 이벤트와 새로고침', async ({
           await page.waitForTimeout(150)
           await page.screenshot({ path: info.outputPath('gate-' + width + '.png') })
         }
+      if (!i) {
+        await page.getByText('운영자 로그인').click()
+        await page.locator('[name=code]').fill(invites[0])
+      }
       await page.locator('[name=name]').fill('눈꽃' + i)
       await page.getByRole('button', { name: /마을 입장/ }).click()
       await expect(page.locator('#game canvas')).toBeVisible({ timeout: 25000 })
@@ -121,6 +125,13 @@ test('입장, 화면 크기, 두 접속자, 이벤트와 새로고침', async ({
     await expect(b.getByText('첫눈이 내렸다')).toBeVisible()
     await b.locator('dialog nav').getByText('소원 트리').tap()
     await b.locator('.tree button').tap()
+    await expect(b.getByText(/아직 봉인된 편지/)).toBeVisible()
+    await expect(b.getByText('메리 크리스마스')).toHaveCount(0)
+    await a.getByRole('button', { name: '닫기' }).click()
+    await a.getByRole('button', { name: '페스티벌' }).click()
+    await a.getByRole('button', { name: '관리', exact: true }).click()
+    a.once('dialog', d => d.accept())
+    await a.getByRole('button', { name: '편지 공개', exact: true }).click()
     await expect(b.getByText('메리 크리스마스')).toBeVisible()
     await b.screenshot({ path: info.outputPath('letter.png') })
     await a.getByRole('button', { name: '닫기' }).click()
@@ -129,6 +140,18 @@ test('입장, 화면 크기, 두 접속자, 이벤트와 새로고침', async ({
     await a.locator('[name=message]').fill('메리 크리스마스, 은하수반!')
     await a.getByText('트리에 걸기').click()
     await expect(b.getByText('메리 크리스마스, 은하수반!', { exact: true })).toBeVisible()
+    await expect(a.locator('.tree button')).toHaveText('⭐')
+    await b.getByRole('button', { name: '트리로 돌아가기' }).tap()
+    await a.getByRole('combobox', { name: /받는 사람/ }).selectOption('2')
+    await expect(a.locator('[name=message]')).toHaveValue('')
+    await a.getByRole('button', { name: '파랑' }).click()
+    await a.locator('[name=message]').fill('눈꽃1에게만 보내는 편지')
+    await a.getByRole('button', { name: '임시 저장' }).click()
+    await expect(a.locator('option[value="2"]')).toContainText('임시 저장')
+    await expect(b.getByRole('button', { name: /편지 열기/ })).toHaveCount(0)
+    await a.getByRole('button', { name: '개인 편지 보내기' }).click()
+    await b.getByRole('button', { name: /눈꽃0의 편지 열기/ }).tap()
+    await expect(b.getByText('눈꽃1에게만 보내는 편지')).toBeVisible()
     await expect(a.locator('.tree button')).toHaveText('⭐')
     await a.locator('dialog nav').getByText('결과').click()
     await expect(a.getByText(/눈꽃1 · .+표/)).toHaveCount(0)
@@ -164,7 +187,7 @@ test('입장, 화면 크기, 두 접속자, 이벤트와 새로고침', async ({
     await a.getByRole('button', { name: '설정', exact: true }).click()
     await a.getByRole('button', { name: /효과음/ }).click()
     await expect(a.getByText('효과음 · 켜짐')).toBeVisible()
-    await a.locator('input[type=range]').fill('11')
+    await a.getByRole('slider', { name: /카메라 거리/ }).fill('11')
     const quality = a.getByRole('button', { name: /그래픽/ })
     const before = await quality.textContent()
     await quality.click()
