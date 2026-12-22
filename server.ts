@@ -312,6 +312,10 @@ function control(c: Client, m: Record<string, unknown>, now: number) {
     const result = action === 'arenaStart' ? room.start(now, true) : room.abort(now)
     return result
   }
+  // Staff movement tools (fly, speed, teleport) are never available during ranked activity, so they cannot distort records or scores.
+  if ((action === 'fly' || action === 'speed' || action === 'teleport') && m.value !== false && m.value !== 1 &&
+      (skateRuns.has(actor) || festival.inMatch(actor)))
+    return '기록 도전이나 이벤트 참가 중에는 비행·속도·순간이동을 쓸 수 없어요.'
   if (action === 'fly') { // staff avatar flight (noclip); never while in a vehicle, train or match
     if (typeof m.value !== 'boolean') return controlFail
     if (m.value && (c.ride || fleet.mounted(actor) || arenaOf(actor) || c.watching)) return '차량·열차·경기·관전 중에는 비행할 수 없어요.'
@@ -568,7 +572,7 @@ function receive(c: Client, m: Record<string, unknown>) {
     c.end = now + 1800
     return
   }
-  if (type === 'festival' && (c.fly || c.mult !== 1) && ['join', 'collect', 'throw', 'answer'].includes(String(m.action)))
+  if (type === 'festival' && (c.fly || c.mult !== 1) && ['join', 'collect', 'throw', 'answer', 'dance'].includes(String(m.action)))
     return fail('관리자 비행·속도 도구를 끄고 참가해 주세요.')
   const handled = festival.command(p, false, m, now, participants(), effect => {
     const packet = JSON.stringify({ effect })

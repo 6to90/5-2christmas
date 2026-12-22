@@ -336,6 +336,12 @@ export class Festival {
       .map(r => ({ id: Number(r.id), wins: Number(r.wins) }))
   }
 
+  /** True while this player holds a score in a festival match that has not finished. */
+  inMatch(id: number) {
+    const m = this.match
+    return !!m && m.scores.has(id) && !['finished', 'cancelled'].includes(m.phase)
+  }
+
   teamOf(id: number) {
     return this.match?.scores.get(id)?.team ?? 0
   }

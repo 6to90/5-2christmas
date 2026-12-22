@@ -49,10 +49,15 @@ test('staff speed/fly tools cannot be used for ranked activity: skate runs and e
   send({ type: 'admin', action: 'speed', value: 1 }); await wait(200)
   send({ type: 'skate', action: 'start' })
   await until(() => a.skate.some(x => x.run))
-  // Turning a tool on mid-run voids the run.
-  send({ type: 'admin', action: 'speed', value: 3 })
-  await until(() => a.skate.at(-1).run === null)
-  // Event participation is refused while a tool is on.
+  // While a run is active the tools cannot be switched on at all (speed, fly and teleport are all refused).
+  const e0 = a.errors.length
+  send({ type: 'admin', action: 'speed', value: 3 }); send({ type: 'admin', action: 'fly', value: true }); send({ type: 'admin', action: 'teleport', target: 999 })
+  await until(() => a.errors.length >= e0 + 3)
+  assert.ok(a.errors.slice(e0).every(e => e.includes('기록 도전')), JSON.stringify(a.errors.slice(e0)))
+  assert.ok(!a.skate.some(x => x.run === null), 'the run was not voided because nothing could be switched on')
+  send({ type: 'skate', action: 'cancel' }); await until(() => a.skate.at(-1).run === null)
+  // With no run active the tool may be switched on, but then event participation is refused.
+  send({ type: 'admin', action: 'speed', value: 3 }); await wait(250)
   const before = a.errors.length
   send({ type: 'festival', action: 'join' }); await until(() => a.errors.length > before && a.errors.at(-1).includes('도구를 끄고'))
 })
