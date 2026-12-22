@@ -476,15 +476,6 @@ function receive(c: Client, m: Record<string, unknown>) {
     changes = db
       .prepare('INSERT OR IGNORE INTO memories VALUES(?,?,?)')
       .run(p.id, m.title.trim().normalize(), m.story.trim()).changes
-  } else if (
-    type === 'vote' &&
-    festival.voting === 'open' &&
-    typeof index === 'number' &&
-    Number.isInteger(index) &&
-    typeof m.candidate === 'number' &&
-    Number.isInteger(m.candidate)
-  ) {
-    changes = festival.vote(p.id, index, m.candidate)
   } else return fail()
   if (!changes) return fail('이미 제출했거나 유효하지 않은 후보입니다.')
   recordsPending = true
