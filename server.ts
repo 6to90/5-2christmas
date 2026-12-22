@@ -414,6 +414,7 @@ function receive(c: Client, m: Record<string, unknown>) {
     if (m.action !== 'start') return fail()
     if (!onBryantIce(p.x, p.z) || !nearSkateStart(p.x, p.z) || p.state === 'sit' || c.ride || fleet.mounted(p.id) || arenaOf(p.id))
       return fail('브라이언트 파크 스케이트장의 출발선에서 시작해 주세요.')
+    if (c.fly || c.mult !== 1) return fail('관리자 비행·속도 도구를 끄면 기록에 도전할 수 있어요.')
     skateRuns.set(p.id, { start: now, next: 0 })
     ws.send(JSON.stringify({ skate: { run: { ms: 0, next: 0, total: skateCourse.length } } }))
     return
@@ -567,6 +568,8 @@ function receive(c: Client, m: Record<string, unknown>) {
     c.end = now + 1800
     return
   }
+  if (type === 'festival' && (c.fly || c.mult !== 1) && ['join', 'collect', 'throw', 'answer'].includes(String(m.action)))
+    return fail('관리자 비행·속도 도구를 끄고 참가해 주세요.')
   const handled = festival.command(p, false, m, now, participants(), effect => {
     const packet = JSON.stringify({ effect })
     for (const peer of online.values()) if (peer.ws.bufferedAmount < 32768) peer.ws.send(packet)
@@ -799,7 +802,7 @@ setInterval(() => {
   }
   for (const [id, run] of skateRuns) { // Skate Dash: checkpoints in order, server-side positions only
     const c = online.get(id)
-    if (!c || !onBryantIce(c.pose.x, c.pose.z) || now - run.start > 180000) {
+    if (!c || c.fly || c.mult !== 1 || !onBryantIce(c.pose.x, c.pose.z) || now - run.start > 180000) { // staff tools void a run
       skateRuns.delete(id)
       c?.ws.send(JSON.stringify({ skate: { run: null } }))
       continue
