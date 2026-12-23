@@ -688,6 +688,7 @@ export const places = [
   { name: '5번가 · Fifth Avenue', x: 15, z: 52, action: '기념 촬영' },
   { name: '센트럴 파크', x: park.x + 6, z: park.z - 12, action: '숨은 선물 찾기' },
   { name: '크리스마스 카페', x: cafe.x + cafe.hw + 4, z: cafe.z, action: '기념 촬영' },
+  { name: '갤럭시 레이싱 서킷', x: raceCourse[0][0], z: raceCourse[0][1], action: '레이싱 안내' },
 ]
 // Reserve nearby walkable landing points, keeping the first arrival on the landmark.
 export function arrival(index: number, occupied: Pose[]) {

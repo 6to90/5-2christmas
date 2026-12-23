@@ -9,6 +9,7 @@ export class HttpLiveSocket extends EventEmitter {
   lastPoll = 0
   closedCode: number | null = null
   private frame: string | null = null
+  private vehicleSnapshot: string | null = null
   private queue: string[] = []
   private queuedBytes = 0
 
@@ -17,7 +18,7 @@ export class HttpLiveSocket extends EventEmitter {
     this.id = id
   }
 
-  get bufferedAmount() { return this.queuedBytes }
+  get bufferedAmount() { return this.queuedBytes + (this.vehicleSnapshot ? Buffer.byteLength(this.vehicleSnapshot) : 0) }
 
   send(data: string | Uint8Array) {
     if (this.closedCode !== null) return
@@ -25,6 +26,8 @@ export class HttpLiveSocket extends EventEmitter {
       this.frame = Buffer.from(data).toString('base64')
       return
     }
+    // Full vehicle snapshots are replaceable, just like binary player poses.
+    if (data.startsWith('{"vehicles":')) { this.vehicleSnapshot = data; return }
     const size = Buffer.byteLength(data)
     if (this.queuedBytes + size > 256 * 1024 || this.queue.length >= 128) {
       this.close(1013)
@@ -45,6 +48,7 @@ export class HttpLiveSocket extends EventEmitter {
     if (this.closedCode !== null) return
     this.closedCode = code
     this.frame = null
+    this.vehicleSnapshot = null
     this.queue = []
     this.queuedBytes = 0
     this.emit('close', code)
@@ -56,8 +60,9 @@ export class HttpLiveSocket extends EventEmitter {
       if (this.closedCode !== null) break
       this.emit('message', Buffer.from(message), false)
     }
-    const result = { close: this.closedCode, frame: this.frame, messages: this.queue }
+    const result = { close: this.closedCode, frame: this.frame, messages: this.vehicleSnapshot ? [...this.queue, this.vehicleSnapshot] : this.queue }
     this.frame = null
+    this.vehicleSnapshot = null
     this.queue = []
     this.queuedBytes = 0
     return result

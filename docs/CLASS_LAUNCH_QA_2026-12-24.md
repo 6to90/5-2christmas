@@ -19,3 +19,9 @@
 3. Confirm the external submission display and class admission policy with the event organizer; no actual student content is used for QA.
 4. If some P2P archive game connections fail on school Wi-Fi, use available local/solo modes and keep the main world running; school-network WebRTC and real GPU performance are not established by server tests.
 5. Do not register dummy users or clear production data. Use a separate temporary test database for further load testing.
+
+## Late evening vehicle, racing and fireworks update
+- Permanent rental points for cars, motorcycles and bicycles; active rentals are capped at one per user, removed on dismount/disconnect, with symmetric rotated-vehicle collision checks and a clear pull-away search. All three vehicle types independently supported 40 rentals at one point in tests.
+- Galaxy Racing circuit: 206 m marked track, start/finish, two-lap local practice with ordered checkpoints, map and festival menu access. Official race scoring remains server-controlled.
+- Plaza fireworks use the shared server minute, rotate five messages and colors, and last 7.5 seconds. A single particle batch and text sprite avoid extra server traffic. Render vehicle kind in five instanced draws; polling keeps only the current vehicle snapshot.
+- Final production build and all 52 Node tests passed. Isolated 26-rider HTTPS test: all 26 mounted, moved and released their vehicles; local request p95 76 ms, max response 5,958 bytes. Isolated 26-player 120-second soak: 16,429 requests, six reconnects, at least 550 frames per client, local request p95 17 ms. School Wi-Fi and physical Chromebook/mobile/PC GPU frame rate still require on-site verification.

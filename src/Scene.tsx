@@ -9,6 +9,8 @@ import { Landmarks } from './Landmarks'
 import { Snow, particleSeed } from './Snow'
 import { FestivalScene, Vehicles } from './FestivalScene'
 import { DeveloperBoard } from './DeveloperBoard'
+import { RaceTrack } from './RaceTrack'
+import { PlazaFireworks } from './PlazaFireworks'
 import { type Records, district, rink, FIRE, LAKE, festoon, PLAZA, ROADS, W, WORLD_R, halos, height, lakeR, smoke, treeBulbs, TREE_S } from './world'
 
 const CAST = new Set(['cottage', 'stall', 'tree-star', 'streetlamp', 'snowman'])
@@ -155,7 +157,7 @@ function Ground({low}:{low:boolean}) {
         <ringGeometry args={[12.05,12.24,96]} />
         <meshStandardMaterial color="#b3a188" roughness={.82} {...flat} />
       </mesh>
-      {plazaRoadMeshes.map(({key,r,pts}) => <RoadMesh key={key} paving={['market','west','station','hall'].includes(key)?paving:undefined} pts={pts} w={r.w} />)}
+      {plazaRoadMeshes.map(({key,r,pts}) => <RoadMesh key={key} paving={['market','west','station','hall'].includes(key)?paving:undefined} pts={pts} w={r.w} color={key==='circuit'?'#343b4a':undefined} />)}
       <RoadMesh pts={plazaBikeLane} w={1.85} raise={0.105} color="#5f8a80" />
       <mesh position={[district.x,.045,232]} rotation-x={-Math.PI/2} receiveShadow>
         <planeGeometry args={[144,114]}/>
@@ -332,6 +334,8 @@ export function Scene({ player,records,open,low,found }: { records:Records; open
       ))}
       <Landmarks records={records} found={found} open={open}/>
       <FestivalScene people={records.people} />
+      <RaceTrack />
+      <PlazaFireworks low={low}/>
       <DeveloperBoard />
       <Vehicles />
       <Aurora/>

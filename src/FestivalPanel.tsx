@@ -4,6 +4,7 @@ import { voiceClient } from './voice-client'
 import { DirectorPanel, Schedule } from './DirectorPanel'
 import { nearest, places, type Records } from './world'
 import { input } from './input'
+import { racePlace } from './practice-race'
 import { type AdminQuestion, type ChatChannel, type FestivalView } from './festival'
 
 const phase = { lobby: '참가 신청', countdown: '시작 카운트다운', running: '진행 중', finished: '종료', cancelled: '취소' }
@@ -62,6 +63,11 @@ export function FestivalPanel({ view, tab, data, id, online, send, go, travel, t
           <button onClick={() => travel(18)}>아카이브 건물로 이동</button>
           <button onClick={() => travel(13)}>페스티벌 입구로 이동</button>
           <button onClick={() => travel(14)}>차량 대여소로 이동</button>
+          <button onClick={() => travel(racePlace)}>갤럭시 레이싱 서킷으로 이동</button>
+          {view.event?.kind==='race' && <article><b>공식 레이싱 · {phase[view.event.phase]}</b>
+            {view.event.phase==='lobby' && <><p>차량을 타고 출발선에서 참가 신청하세요.</p><button onClick={()=>send({type:'festival',action:view.event?.scores.some(s=>s.id===id)?'leave':'join'})}>{view.event.scores.some(s=>s.id===id)?'참가 취소':'레이스 참가'}</button>{view.admin && <button disabled={!view.event.scores.length||!!view.event.pausedAt} onClick={()=>admin('start')}>공식 레이스 시작</button>}</>}
+            {view.event.scores.filter(s=>s.finish).sort((a,b)=>a.finish-b.finish).map(s=><p key={s.id}>{name(s.id)} · 완주</p>)}
+          </article>}
         </>
       )}
       {tab === '메시지 월' && <>

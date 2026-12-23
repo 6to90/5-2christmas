@@ -843,7 +843,9 @@ setInterval(() => {
     train,
     participants(),
   )
-  const vehicles = JSON.stringify({ vehicles: fleet.vehicles })
+  // Network poses need centimetres, not full floating-point simulation precision.
+  const q=(n:number,scale:number)=>Math.round(n*scale)/scale
+  const vehicles = JSON.stringify({ vehicles: fleet.vehicles.map(v=>({...v,x:q(v.x,100),z:q(v.z,100),yaw:q(v.yaw,1000),speed:q(v.speed,100),steer:q(v.steer,100)})) })
   let view: ReturnType<Festival['view']> | undefined
   if (tick % 15 === 0) {
     try { view = festival.view(now) }

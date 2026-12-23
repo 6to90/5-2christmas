@@ -20,6 +20,7 @@ import { Events } from './Events'
 import { FestivalPanel, ceremonyNames } from './FestivalPanel'
 import { games, wallSpot, type FestivalView } from './festival'
 import { vehicleKinds } from './vehicles'
+import { advancePractice, freshPractice, nearRaceTrack, practiceGates, practiceLaps, racePlace } from './practice-race'
 
 const Game = dynamic(() => import('./Game'), {
   ssr: false,
@@ -73,6 +74,9 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
   const [cam, setCam] = useState<CameraSettings>(defaults)
   useEffect(() => { const s = loadCamera(); setCam(s); applyCamera(s) }, [])
   const camera = (change: Partial<CameraSettings>) => { const s = { ...cam, ...change }; setCam(s); applyCamera(s); setZoom(s.zoom) }
+  const practice = useRef(freshPractice())
+  const [raceHud,setRaceHud] = useState('')
+  const raceText = useRef('')
   const [area, setArea] = useState(0),
     [action, setAction] = useState('')
   const [panel, setPanel] = useState(''),
@@ -253,6 +257,13 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             }
             const p = input.poses.get(me.id)
             if (!p) return
+            const activeRace=input.festival?.event?.kind==='race' && ['countdown','running'].includes(input.festival.event.phase)
+            const localRace=p.state==='drive' && !activeRace && nearRaceTrack(p.x,p.z)
+            practice.current=localRace ? advancePractice(practice.current,p,performance.now()) : freshPractice()
+            const pr=practice.current
+            input.practiceGate=localRace && !pr.finished ? pr.target : -1
+            const text=localRace ? pr.finished ? `완주! · ${((pr.finished-pr.started)/1000).toFixed(1)}초` : pr.started ? `연습 ${pr.laps+1}/${practiceLaps}랩 · 체크포인트 ${pr.target||practiceGates.length}/${practiceGates.length} · ${Math.floor((performance.now()-pr.started)/1000)}초` : '출발선을 지나면 연습 레이스 시작' : ''
+            if(text!==raceText.current){raceText.current=text;setRaceHud(text)}
             const { index, distance } = nearest(p.x, p.z)
             const counter = counterAt(p.x, p.z)
             const plaza = Math.hypot(p.x, p.z) < PLAZA
@@ -392,7 +403,8 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
       if (s < 0) notify('반짝이는 보석 모양에 가까이 다가가 보세요. 찾은 선물 ' + foundSecrets.current.size + ' / ' + secrets.length)
       else { foundSecrets.current.add(s); chime(); notify(secrets[s].text + ' (' + foundSecrets.current.size + ' / ' + secrets.length + ')') }
     }
-    else if (area === 14) notify('주차 칸의 빈 차량에 다가가 E를 누르세요.')
+    else if (area === racePlace) show('레이싱 안내')
+    else if (area === 14) notify('대여소의 차량에 다가가 E를 누르면 계속 이용할 수 있어요.')
     else if (area === 16) show('시상식')
     else if (area === 2) {
       const p = input.poses.get(me.id)!
@@ -534,7 +546,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
               🎉
             </button>
           </div>
-          {driving && <div className="speed">{vehicleKinds[driving.kind].label} · {Math.round(Math.abs(driving.speed) * 3.6)} km/h</div>}
+          {driving && <div className="speed">{vehicleKinds[driving.kind].label} · {Math.round(Math.abs(driving.speed) * 3.6)} km/h{raceHud && <small style={{display:"block"}}>{raceHud}</small>}{event?.kind==='race' && score && event.phase==='running' && <small style={{display:"block"}}>{score.finish?'완주!':`공식 ${score.lap+1}/${practiceLaps}랩 · 체크포인트 ${score.checkpoint||practiceGates.length}/${practiceGates.length}`}</small>}</div>}
           {festival && (festival.director.notice || festival.director.announcement) &&
             <button className="broadcast" onClick={() => show('활동')}>{festival.director.announcement || festival.director.notice}</button>}
           {(event || (festival && festival.ceremony.phase !== 'idle' && festival.ceremony.phase !== 'ended')) && (
@@ -560,6 +572,13 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
           </button>
         </div>
         {(notice || status) && <div role="status">{status || notice}</div>}
+        {panel === '레이싱 안내' && <>
+          <h2>GALAXY RACING · 자유 연습</h2>
+          <p>약 206m 순환 코스를 두 바퀴 달려 보세요. 차량에 탑승한 뒤 체크무늬 출발선부터 빛나는 체크포인트를 순서대로 통과하면 기록이 표시됩니다.</p>
+          <p>PC: W/S 가속·후진, A/D 조향, Space 브레이크. 모바일: 이동 조이스틱으로 운전하고 브레이크 버튼을 사용하세요.</p>
+          <button onClick={()=>travel(14)}>차량 대여소로 이동</button>
+          <button onClick={()=>show('')}>레이싱 트랙으로 돌아가기</button>
+        </>}
         {panel === '게임 아카이브' && <GameArchive onExit={() => show('')} />}
         {panel === developerLetterPanel && (
           <article className="developer-letter">

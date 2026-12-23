@@ -7,7 +7,7 @@ import { danceFloor, raceGates, treasures, wallSpot } from './festival'
 import { input } from './input'
 import { Inst, label, type P, type V3 } from './Landmarks'
 import { parking, vehicleKinds } from './vehicles'
-import { archivePavilion, awards, cityBuildings, garage, height, school, stage, viewingArea, type Records } from './world'
+import { archivePavilion, awards, CAPACITY, cityBuildings, garage, height, school, stage, viewingArea, type Records } from './world'
 
 const cube = new THREE.BoxGeometry()
 const tire = new THREE.TorusGeometry(1, 0.18, 8, 18)
@@ -17,48 +17,55 @@ const glass = new THREE.MeshStandardMaterial({ color: '#41627f', metalness: 0.5,
 const body = ['#d4454e', '#eac464', '#3b839a'].map(color => new THREE.MeshStandardMaterial({ color, metalness: 0.22 }))
 const headlight = new THREE.MeshBasicMaterial({ color: '#fff0b7' })
 
-export function Vehicles() {
-  const groups = useRef<(THREE.Group | null)[]>([])
-  const wheels = useRef<(THREE.Group | null)[][]>(parking.map(() => []))
-  useFrame(({ camera }, dt) => {
-    groups.current.forEach((g, i) => {
-      const v = input.vehicles[i]
-      if (!g) return
-      g.visible = !!v && Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 145
-      if (!v || !g.visible) return
-      const a = !g.userData.ready || Math.hypot(g.position.x - v.x, g.position.z - v.z) > 5 ? 1 : 1 - Math.exp(-19 * dt)
-      g.userData.ready = true
-      g.position.x += (v.x - g.position.x) * a
-      g.position.z += (v.z - g.position.z) * a
-      g.position.y = height(g.position.x, g.position.z)
-      g.rotation.y += Math.atan2(Math.sin(v.yaw - g.rotation.y), Math.cos(v.yaw - g.rotation.y)) * a
-      g.rotation.z += ((v.kind ? -v.steer * 0.29 : 0) - g.rotation.z) * a
-      wheels.current[i].forEach(w => { if (w) w.rotation.x += v.speed * dt * 2.5 })
+// Five draw calls per vehicle kind, even for an entire class of riders.
+// Driver IDs remain stable when the server's active rental list compacts.
+function VehicleBatch({kind}: {kind:number}) {
+  const chassis=useRef<THREE.InstancedMesh>(null!), top=useRef<THREE.InstancedMesh>(null!)
+  const lamps=useRef<THREE.InstancedMesh>(null!), tires=useRef<THREE.InstancedMesh>(null!), hubs=useRef<THREE.InstancedMesh>(null!)
+  const render=useRef(new Map<number,{x:number;z:number;yaw:number;lean:number;spin:number}>())
+  const root=useMemo(()=>new THREE.Object3D(),[]), part=useMemo(()=>new THREE.Object3D(),[]), matrix=useMemo(()=>new THREE.Matrix4(),[])
+  const car=kind===0, length=vehicleKinds[kind].length, limit=CAPACITY+3
+  useFrame(({camera},dt)=>{
+    let n=0,w=0,h=0
+    const seen=new Set<number>()
+    const put=(mesh:THREE.InstancedMesh,i:number,x:number,y:number,z:number,sx:number,sy:number,sz:number,rx=0,ry=0)=>{
+      part.position.set(x,y,z);part.scale.set(sx,sy,sz);part.rotation.set(rx,ry,0,'YXZ');part.updateMatrix()
+      mesh.setMatrixAt(i,matrix.multiplyMatrices(root.matrix,part.matrix))
+    }
+    input.vehicles.forEach((v,index)=>{
+      if(v.kind!==kind)return
+      const key=v.driver||-(index+1);seen.add(key)
+      if(!v.driver&&input.vehicles.some(other=>other.driver&&Math.hypot(v.x-other.x,v.z-other.z)<2.8))return
+      if(Math.hypot(v.x-camera.position.x,v.z-camera.position.z)>=145)return
+      let p=render.current.get(key)
+      if(!p){p={x:v.x,z:v.z,yaw:v.yaw,lean:0,spin:0};render.current.set(key,p)}
+      const a=Math.hypot(p.x-v.x,p.z-v.z)>5?1:1-Math.exp(-19*dt)
+      p.x+=(v.x-p.x)*a;p.z+=(v.z-p.z)*a
+      p.yaw+=Math.atan2(Math.sin(v.yaw-p.yaw),Math.cos(v.yaw-p.yaw))*a
+      p.lean+=((kind?-v.steer*.29:0)-p.lean)*a;p.spin=(p.spin+v.speed*dt*2.5)%(Math.PI*2)
+      root.position.set(p.x,height(p.x,p.z),p.z);root.rotation.set(0,p.yaw,p.lean,'YXZ');root.updateMatrix()
+      put(chassis.current,n,0,car?.64:.65,0,car?2.05:kind===1?.56:.14,car?.55:.23,car?3.72:1.67)
+      put(top.current,n,0,car?1.13:.9,-.22,car?1.72:.44,car?.64:.13,car?1.82:.6)
+      put(lamps.current,n,0,car?.66:.89,length-.02,car?1.76:.27,car?.13:.21,car?.12:.14)
+      if(!car)put(hubs.current,h++,0,1.02,.64,.69,.08,.12)
+      for(const x of car?[-.91,.91]:[0])for(const z of [-length*.75,length*.75]){
+        put(tires.current,w++,x,.39,z,.34,.34,.34,p.spin,Math.PI/2)
+        put(hubs.current,h++,x,.39,z,car?.15:.05,.62,.065,p.spin)
+      }
+      n++
     })
+    for(const key of render.current.keys())if(!seen.has(key))render.current.delete(key)
+    for(const [mesh,count] of [[chassis.current,n],[top.current,n],[lamps.current,n],[tires.current,w],[hubs.current,h]] as const){mesh.count=count;mesh.instanceMatrix.needsUpdate=true}
   })
   return <>
-    {parking.map((_, i) => {
-      const kind = Math.floor(i / 3)
-      const car = kind === 0
-      const length = vehicleKinds[kind].length
-      return <group key={i} visible={false} ref={g => { groups.current[i] = g }}>
-        <mesh geometry={cube} material={body[kind]} position-y={car ? 0.64 : 0.65}
-          scale={car ? [2.05, 0.55, 3.72] : [kind === 1 ? 0.56 : 0.14, 0.23, 1.67]} />
-        <mesh geometry={cube} material={car ? glass : rubber} position={[0, car ? 1.13 : 0.9, -0.22]}
-          scale={car ? [1.72, 0.64, 1.82] : [0.44, 0.13, 0.6]} />
-        <mesh geometry={cube} material={headlight} position={[0, car ? 0.66 : 0.89, length - 0.02]}
-          scale={car ? [1.76, 0.13, 0.12] : [0.27, 0.21, 0.14]} />
-        {!car && <mesh geometry={cube} material={metal} position={[0, 1.02, 0.64]} scale={[0.69, 0.08, 0.12]} />}
-        {(car ? [-0.91, 0.91] : [0]).flatMap(x => [-length * 0.75, length * 0.75].map(z => [x, z]))
-          .map(([x, z], j) => <group key={j} position={[x, 0.39, z]} ref={g => { if (g) wheels.current[i][j] = g }}>
-            <mesh geometry={tire} material={rubber} rotation-y={Math.PI / 2} scale={0.34} />
-            <mesh geometry={cube} material={metal} scale={[car ? 0.15 : 0.05, 0.62, 0.065]} />
-            <mesh geometry={cube} material={metal} scale={[car ? 0.15 : 0.05, 0.065, 0.62]} />
-          </group>)}
-      </group>
-    })}
+    <instancedMesh ref={chassis} args={[cube,body[kind],limit]} count={0} frustumCulled={false}/>
+    <instancedMesh ref={top} args={[cube,car?glass:rubber,limit]} count={0} frustumCulled={false}/>
+    <instancedMesh ref={lamps} args={[cube,headlight,limit]} count={0} frustumCulled={false}/>
+    <instancedMesh ref={tires} args={[tire,rubber,limit*4]} count={0} frustumCulled={false}/>
+    <instancedMesh ref={hubs} args={[cube,metal,limit*4]} count={0} frustumCulled={false}/>
   </>
 }
+export function Vehicles() {return <>{vehicleKinds.map((_,kind)=><VehicleBatch key={kind} kind={kind}/>)}</>}
 
 const props: P[] = []
 const lit: P[] = []
@@ -190,9 +197,10 @@ export const FestivalScene = memo(function FestivalScene({ people }: { people: R
     const at = performance.now()
     const score = f?.event?.scores.find(s => s.id === input.self)
     const race = f?.event?.kind === 'race' && f.event.phase === 'running' && !f.event.pausedAt && score && !score.finish
-    gates.current.visible = !!race
-    if (race) {
-      const [x, z] = raceGates[score.checkpoint]
+    const gate = race ? score.checkpoint : input.practiceGate
+    gates.current.visible = gate>=0 && gate<raceGates.length
+    if (gates.current.visible) {
+      const [x, z] = raceGates[gate]
       gates.current.position.set(x, height(x, z) + 1.25, z)
       gates.current.rotation.y = clock.elapsedTime
     }

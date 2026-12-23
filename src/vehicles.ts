@@ -1,4 +1,4 @@
-import { blocked, boundary, garage, height, type Pose } from './world.ts'
+import { blocked, boundary, CAPACITY, garage, height, type Pose } from './world.ts'
 
 export const vehicleKinds = [
   { label: '자동차', speed: 22, reverse: 6, turn: 1.75, radius: 1.05, length: 1.8, seat: 0.95 },
@@ -24,19 +24,28 @@ export function clearVehicle(v: Vehicle, x: number, z: number, yaw: number, flee
       const [bx, bz] = boundary(px, pz)
       if (bx !== px || bz !== pz || blocked(px, pz, y)) return false
     }
-    const px = x + s * length, pz = z + c * length
-    if (fleet.some(other => {
-      if (other === v) return false
-      const dx = px - other.x, dz = pz - other.z
-      const sn = Math.sin(other.yaw), cs = Math.cos(other.yaw)
-      return Math.abs(dx * sn + dz * cs) < vehicleKinds[other.kind].length + kind.radius &&
-        Math.abs(dx * cs - dz * sn) < vehicleKinds[other.kind].radius + kind.radius
-    })) return false
+  }
+  // Symmetric oriented rectangle separation. The old sampled approximation
+  // could accept a rotated rental that another car considered overlapping.
+  for (const other of fleet) {
+    if (other === v || !other.driver) continue
+    const profile=vehicleKinds[other.kind], os=Math.sin(other.yaw), oc=Math.cos(other.yaw)
+    const dx=other.x-x,dz=other.z-z
+    if(Math.hypot(dx,dz)>kind.length+kind.radius+profile.length+profile.radius+.2)continue
+    const axes=[[s,c],[c,-s],[os,oc],[oc,-os]]
+    const separate=axes.some(([ax,az])=>{
+      const a=kind.length*Math.abs(s*ax+c*az)+kind.radius*Math.abs(c*ax-s*az)
+      const b=profile.length*Math.abs(os*ax+oc*az)+profile.radius*Math.abs(oc*ax-os*az)
+      return Math.abs(dx*ax+dz*az)>=a+b+.14
+    })
+    if(!separate)return false
   }
   return true
 }
 
 export class Fleet {
+  // The first nine entries are permanent rental points, not finite inventory.
+  // Active rentals are bounded by the room capacity and disappear on release.
   vehicles: Vehicle[] = parking.map((p, i) => ({ ...p, kind: Math.floor(i / 3), driver: 0, speed: 0, steer: 0 }))
 
   mounted(id: number) {
@@ -44,11 +53,33 @@ export class Fleet {
   }
 
   board(p: Pose, index: unknown) {
-    const v = typeof index === 'number' && Number.isInteger(index) ? this.vehicles[index] : undefined
-    if (!v || this.mounted(p.id) || v.driver || Math.hypot(p.x - v.x, p.z - v.z) > 5 ||
-        Math.abs(p.y - height(v.x, v.z)) > 2) return false
-    v.driver = p.id
-    return true
+    const v = typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < parking.length ? this.vehicles[index] : undefined
+    if (!v || this.mounted(p.id) || this.vehicles.length >= parking.length + CAPACITY ||
+        Math.hypot(p.x - v.x, p.z - v.z) > 5 || Math.abs(p.y - height(v.x, v.z)) > 2) return false
+    const rental: Vehicle = { ...v, driver: p.id }
+    // A crowded rental point fans vehicles into nearby free positions. No player
+    // can reserve more than one vehicle or grow storage by repeatedly boarding.
+    for (let ring = 0; ring <= 9; ring++) {
+      const count = Math.max(1, ring * 8)
+      for (let i = 0; i < count; i++) {
+        const angle = (i + ring * .5) * Math.PI * 2 / count
+        const x = v.x + Math.sin(angle) * ring * 3.7
+        const z = v.z + Math.cos(angle) * ring * 3.7
+        // Point outward in crowded areas and reserve an initial clear pull-away.
+        // This avoids spawning a rider facing directly into a wall or the next rental.
+        const headings = ring ? [angle, v.yaw, angle+Math.PI/2, angle-Math.PI/2, v.yaw+Math.PI] : [v.yaw,v.yaw+Math.PI/2,v.yaw-Math.PI/2,v.yaw+Math.PI]
+        for (const heading of headings) {
+          const yaw = Math.atan2(Math.sin(heading),Math.cos(heading))
+          if (!clearVehicle(rental, x, z, yaw, this.vehicles) ||
+              !clearVehicle(rental, x+Math.sin(yaw)*3, z+Math.cos(yaw)*3, yaw, this.vehicles)) continue
+          Object.assign(rental, { x, z, yaw })
+          this.vehicles.push(rental)
+          Object.assign(p, { x, z, y: height(x,z) + vehicleKinds[rental.kind].seat, yaw: rental.yaw, state: 'drive' })
+          return true
+        }
+      }
+    }
+    return false
   }
 
   leave(p: Pose, recover: boolean) {
@@ -63,7 +94,7 @@ export class Fleet {
       const y = height(x, z)
       const [bx, bz] = boundary(x, z)
       if (x !== bx || z !== bz || blocked(x, z, y) ||
-          this.vehicles.some(other => other !== v && Math.hypot(x - other.x, z - other.z) < vehicleKinds[other.kind].length + 0.7)) continue
+          this.vehicles.some(other => other !== v && other.driver && Math.hypot(x - other.x, z - other.z) < vehicleKinds[other.kind].length + 0.7)) continue
       Object.assign(p, { x, y, z, state: 'idle' })
       this.release(p.id, false)
       return true
@@ -74,14 +105,9 @@ export class Fleet {
     return true
   }
 
-  release(id: number, park = true) {
+  release(id: number, _park = true) {
     const v = this.mounted(id)
-    if (!v) return
-    if (park) {
-      const target = parking[this.vehicles.indexOf(v)]
-      if (clearVehicle(v, target.x, target.z, target.yaw, this.vehicles)) Object.assign(v, target)
-    }
-    v.driver = v.speed = v.steer = 0
+    if (v) this.vehicles.splice(this.vehicles.indexOf(v), 1)
   }
 
   step(v: Vehicle, p: Pose, throttle: number, steer: number, brake: boolean, dt: number) {

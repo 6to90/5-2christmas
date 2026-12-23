@@ -24,7 +24,7 @@ test('three playable source documents keep correct identity and executable inlin
   }
 })
 test('archive has a walkable map landing and existing place indexes', () => {
-  assert.equal(places.length, 22)
+  assert.equal(places.length, 23)
   assert.equal(places[18].name, '은하수반 게임 아카이브')
   const p=arrival(18, [])
   assert.deepEqual(resolve(p.x,p.z,height(p.x,p.z)), [p.x,p.z])

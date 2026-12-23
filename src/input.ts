@@ -27,6 +27,7 @@ export const input = {
   poseAt: 0,
   vehicles: [] as Vehicle[],
   chase: true,
+  practiceGate: -1,
   first: false,
   spectating: '' as '' | 'mayhem' | 'frost' | 'heist',
   seatThird: false,
