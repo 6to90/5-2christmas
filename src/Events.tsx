@@ -37,8 +37,17 @@ export function Events({
     Record<number, { message: string; icon: number; color: number }>
   >({})
 
-  const { submissions, loading, error } = useClassSubmissions(step === 1)
+  const { submissions, loading, error } = useClassSubmissions(
+    step === 0 || step === 1 || step === 2
+  )
   const externalAwards = countVotes(submissions)
+  const externalCapsules = submissions.filter(
+    (submission) =>
+      submission.capsuleEvent.trim() || submission.capsuleDetail.trim()
+  )
+  const externalMessages = submissions.filter(
+    (submission) => submission.treeMessage.trim()
+  )
 
   const author = (personId: number) =>
     people.find((person) => person.id === personId)?.name
@@ -192,6 +201,27 @@ export function Events({
               <p>{memory.story}</p>
             </article>
           ))}
+
+          <h3>별도 웹 타임캡슐 · {externalCapsules.length}</h3>
+          {loading && <p>별도 웹 입력 내용을 불러오는 중입니다...</p>}
+          {error && (
+            <p role="status">
+              별도 웹의 입력 내용을 불러오지 못했어요.
+            </p>
+          )}
+          {!loading && !error && externalCapsules.length === 0 && (
+            <p>아직 별도 웹에 등록된 추억이 없어요.</p>
+          )}
+          {!loading &&
+            !error &&
+            externalCapsules.map((submission) => (
+              <article key={submission.nickname}>
+                <strong>
+                  {submission.capsuleEvent || '추억'} · {submission.nickname}
+                </strong>
+                <p>{submission.capsuleDetail}</p>
+              </article>
+            ))}
         </>
       )}
 
@@ -206,7 +236,7 @@ export function Events({
 
           {loading && <p>결과를 불러오는 중입니다...</p>}
 
-          {error && <p role="status">외부 어워즈 결과를 불러오지 못했어요. 다른 이벤트와 편지 기능은 정상적으로 사용할 수 있어요.</p>}
+          {error && <p role="status">별도 웹의 투표 내용을 불러오지 못했어요. 다른 이벤트와 편지 기능은 정상적으로 사용할 수 있어요.</p>}
 
           {!loading && !error && (
             <>
@@ -247,6 +277,27 @@ export function Events({
               ? '편지가 열렸어요. 트리에서 친구의 장식을 골라 보세요.'
               : '봉인 중 · 공개 전에는 쓴 사람만 내용을 볼 수 있어요.'}
           </p>
+
+          <h3>별도 웹 메시지 오너먼트 · {externalMessages.length}</h3>
+          {loading && <p>별도 웹 입력 내용을 불러오는 중입니다...</p>}
+          {error && (
+            <p role="status">
+              별도 웹의 입력 내용을 불러오지 못했어요.
+            </p>
+          )}
+          {!loading && !error && externalMessages.length === 0 && (
+            <p>아직 별도 웹에 등록된 메시지가 없어요.</p>
+          )}
+          {!loading &&
+            !error &&
+            externalMessages.map((submission) => (
+              <article key={submission.nickname}>
+                <strong>
+                  {submission.ornament || '⭐'} {submission.nickname}
+                </strong>
+                <p>{submission.treeMessage}</p>
+              </article>
+            ))}
 
           {!unlocked && unlockAt > 0 && (
             <p>
