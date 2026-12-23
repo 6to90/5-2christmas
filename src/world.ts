@@ -30,6 +30,7 @@ export const RAIL_LEN = 4 * RAIL.half + 2 * Math.PI * RAIL.r
 export const STATION = { x: -62, z: -43, trackZ: RAIL.cz + RAIL.r }
 export const festival = { x: 110, z: 83 }
 export const viewingArea = { x: festival.x + 8, z: festival.z - 1.5 }
+export const archivePavilion = { x: viewingArea.x, z: viewingArea.z, halfWidth: 5.8, depth: 9, wallHeight: 5.4 }
 export const garage = { x: 85, z: 65 }
 export const school = { x: 140, z: 48 }
 export const rockefeller = { x: 93, z: 115 }
@@ -811,8 +812,11 @@ for (const b of cityBuildings) {
   }
 }
 box(stage.x, stage.z + 3, 10, 0.3, 0, 8)
-for (const side of [-1, 1]) box(viewingArea.x + side * 4.55, viewingArea.z + 3.2, .24, 3.2, 0, 4.2)
-box(viewingArea.x, viewingArea.z + 6.2, 4.55, .24, 0, 4.2)
+for (const side of [-1, 1]) {
+  box(archivePavilion.x + side * archivePavilion.halfWidth, archivePavilion.z + archivePavilion.depth / 2, .24, archivePavilion.depth / 2, 0, archivePavilion.wallHeight)
+  box(archivePavilion.x + side * 4.65, archivePavilion.z + .15, 1.1, .25, 0, archivePavilion.wallHeight)
+}
+box(archivePavilion.x, archivePavilion.z + archivePavilion.depth - .2, archivePavilion.halfWidth, .24, 0, archivePavilion.wallHeight)
 add('tree-star', { x: 87, z: 134, s: TREE_S })
 circ(87, 134, 5.4, 23)
 

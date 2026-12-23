@@ -28,6 +28,13 @@ test('archive has a walkable map landing and existing place indexes', () => {
   assert.equal(places[18].name, '은하수반 게임 아카이브')
   const p=arrival(18, [])
   assert.deepEqual(resolve(p.x,p.z,height(p.x,p.z)), [p.x,p.z])
+  const occupied = []
+  for (let i=0; i<26; i++) {
+    const spot=arrival(18,occupied)
+    assert.deepEqual(resolve(spot.x,spot.z,height(spot.x,spot.z)), [spot.x,spot.z])
+    assert.ok(occupied.every(q => Math.hypot(q.x-spot.x,q.z-spot.z) >= .94))
+    occupied.push(spot)
+  }
 })
 test('game documents are inert text and require a valid world session', { timeout: 45000 }, async t => {
   const { origin, stop }=await launch(3199)

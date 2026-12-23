@@ -35,9 +35,40 @@ export function GameArchive({ onExit }: { onExit: () => void }) {
   const nonce = useRef('')
   const activeRequest = useRef<AbortController | null>(null)
   const mounted = useRef(true)
+  const ownsFullscreen = useRef(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [fullscreenHint, setFullscreenHint] = useState('')
+  function leaveFullscreen() {
+    if (ownsFullscreen.current && document.fullscreenElement) {
+      ownsFullscreen.current = false
+      void document.exitFullscreen?.().catch(() => {})
+    }
+  }
+  async function toggleFullscreen() {
+    setFullscreenHint('')
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen()
+        ownsFullscreen.current = false
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen()
+        ownsFullscreen.current = true
+      } else setFullscreenHint('이 기기에서는 브라우저 화면을 최대 크기로 사용해요.')
+    } catch {
+      setFullscreenHint('브라우저 전체 화면이 지원되지 않아 최대 크기로 표시해요.')
+    }
+  }
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false; activeRequest.current?.abort() }
+    const update = () => setFullscreen(!!document.fullscreenElement)
+    update()
+    document.addEventListener('fullscreenchange', update)
+    return () => {
+      mounted.current = false
+      activeRequest.current?.abort()
+      document.removeEventListener('fullscreenchange', update)
+      leaveFullscreen()
+    }
   }, [])
   useEffect(() => {
     if (!selected) return
@@ -77,19 +108,21 @@ export function GameArchive({ onExit }: { onExit: () => void }) {
   }
   function back() {
     activeRequest.current?.abort()
-    nonce.current = ''; setDoc(''); setSelected(null); setError('')
+    nonce.current = ''; setDoc(''); setSelected(null); setError(''); setFullscreenHint('')
+    leaveFullscreen()
     document.exitPointerLock?.()
   }
   const game = games.find(g => g.id === selected)
-  return <section className="game-archive">
+  return <section className={game ? "game-archive playing" : "game-archive"}>
     {game ? <>
       <div className="archive-game-head">
-        <div><strong>{game.title}</strong><small>{game.device} · 온라인 대전은 네트워크 환경에 따라 제한될 수 있어요.</small></div>
+        <div><strong>{game.title}</strong>{fullscreenHint && <small aria-live="polite">{fullscreenHint}</small>}</div>
+        <button onClick={toggleFullscreen} aria-label={fullscreen ? '전체 화면 종료' : '전체 화면'}>{fullscreen ? '⤡ 화면 복원' : '⛶ 전체 화면'}</button>
         <button onClick={back}>게임 목록</button>
-        <button onClick={onExit}>마을로 돌아가기</button>
+        <button onClick={() => { leaveFullscreen(); onExit() }}>마을로 돌아가기</button>
       </div>
       {error ? <div className="archive-loading"><p role="alert">{error}</p><button onClick={() => play(game.id)}>다시 시도</button></div> :
-        doc ? <iframe ref={frame} title={game.title} className="archive-frame" srcDoc={doc} sandbox="allow-scripts allow-pointer-lock" allow="autoplay; fullscreen" referrerPolicy="no-referrer" /> :
+        doc ? <iframe ref={frame} title={game.title} className="archive-frame" srcDoc={doc} sandbox="allow-scripts allow-pointer-lock" allow="autoplay; fullscreen" allowFullScreen referrerPolicy="no-referrer" /> :
         <div className="archive-loading" role="status">게임을 불러오는 중…</div>}
     </> : <>
       <div className="archive-intro">

@@ -7,7 +7,7 @@ import { danceFloor, raceGates, treasures, wallSpot } from './festival'
 import { input } from './input'
 import { Inst, label, type P, type V3 } from './Landmarks'
 import { parking, vehicleKinds } from './vehicles'
-import { awards, cityBuildings, garage, height, school, stage, viewingArea, type Records } from './world'
+import { archivePavilion, awards, cityBuildings, garage, height, school, stage, viewingArea, type Records } from './world'
 
 const cube = new THREE.BoxGeometry()
 const tire = new THREE.TorusGeometry(1, 0.18, 8, 18)
@@ -108,17 +108,37 @@ for (const p of parking) {
   piece(trim, p.x, p.z, 0.035, [3.35, 0.08, 4.7], '#40485e')
   piece(lit, p.x + 1.55, p.z, 0.085, [0.08, 0.08, 4.7], '#c6daf0')
 }
-// Repurpose the former snowball spectator area as a compact archive pavilion.
-piece(trim, viewingArea.x, viewingArea.z + 3.2, .04, [9.4,.10,6.6], '#32435f')
+// Galaxy archive: a snowy, art-deco exhibition hall using only batched meshes.
+const A = archivePavilion
+piece(trim, A.x, A.z + 4.5, .05, [12,.13,9.4], '#33435b')
+piece(trim, A.x, A.z - 1.2, .03, [6.6,.08,3], '#5b2c47')
 for (const side of [-1,1]) {
-  piece(props, viewingArea.x + side*4.55, viewingArea.z + 3.2, 2.1, [.48,4.2,6.4], '#304660')
-  piece(lit, viewingArea.x + side*4.3, viewingArea.z + .15, 2.3, [.24,3.8,.28], '#f1ce87')
+  piece(props, A.x + side*A.halfWidth, A.z + 4.5, 2.7, [.48,5.4,9], '#233b55')
+  piece(props, A.x + side*4.65, A.z + .15, 2.7, [2.2,5.4,.50], '#21334c')
+  piece(trim, A.x + side*5.55, A.z - .18, 2.85, [.45,5.7,.45], '#d5af75')
+  piece(trim, A.x + side*3.75, A.z - .18, 2.85, [.20,5.7,.32], '#d5af75')
+  piece(lit, A.x + side*4.67, A.z - .12, 2.6, [1.46,2.85,.08], '#79b5c7')
+  piece(lit, A.x + side*4.9, A.z + .52, 3.9, [.5,.5,.16], '#fff0bf')
+  for (let k=1; k<=3; k++) {
+    piece(lit, A.x + side*(A.halfWidth + .03), A.z + k*2.15, 2.65, [.08,2.2,1.35], '#7696b7')
+    piece(trim, A.x + side*A.halfWidth, A.z + k*2.15, 1.4, [.54,.14,1.58], '#d6bc8e')
+  }
 }
-piece(props, viewingArea.x, viewingArea.z + 6.2, 2.1, [9.1,4.2,.48], '#304660')
-piece(trim, viewingArea.x, viewingArea.z + 3.2, 4.4, [10.2,.45,7.1], '#d8dbe4')
-piece(lit, viewingArea.x, viewingArea.z + 3.1, 4.13, [8.7,.10,5.8], '#ffe3a2')
-for (const [i,color] of ['#6dbdf3','#82d5bc','#d5a0f2'].entries())
-  piece(lit, viewingArea.x+(i-1)*2.5, viewingArea.z+5.92, 2.0,[1.9,1.6,.10],color)
+piece(props, A.x, A.z + 8.8, 2.7, [11.6,5.4,.48], '#233b55')
+piece(trim, A.x, A.z + 4.5, 5.5, [12.7,.45,10], '#182b46')
+piece(trim, A.x, A.z + 4.5, 5.78, [12.5,.16,9.8], '#edf0f5')
+piece(props, A.x, A.z + 4.3, 6.08, [8.3,.58,5.2], '#30476a')
+piece(trim, A.x, A.z + 4.3, 6.43, [8.5,.15,5.35], '#edf0f5')
+piece(props, A.x, A.z - .12, 4.98, [7.6,.9,.45], '#263852')
+piece(lit, A.x, A.z - .42, 4.45, [7.8,.11,.16], '#ffe0a1')
+piece(lit, A.x, A.z - .42, 5.53, [11.8,.12,.16], '#ffe0a1')
+piece(lit, A.x, A.z + 4.5, 5.23, [9.5,.12,7.5], '#fff1bd')
+for (const [i,color] of ['#6dbdf3','#82d5bc','#d5a0f2'].entries()) {
+  const x=A.x+(i-1)*3.48
+  piece(trim, x, A.z + 8.48, 2.50, [3.1,2.45,.14], '#111e36')
+  piece(lit, x, A.z + 8.38, 2.50, [2.84,2.16,.08], color)
+  piece(trim, x, A.z + 7.5, .05, [2.45,.10,1.8], color)
+}
 piece(props, wallSpot.x, wallSpot.z + 0.9, 1.3, [4.7, 2.6, 0.34], '#68485c')
 piece(trim, school.x + 13, school.z - 1, 0.025, [9, 0.08, 12], '#5d7180')
 for (const side of [-1, 1]) {
@@ -133,9 +153,12 @@ for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
 
 const batch = new THREE.Object3D()
 const colors = ['#ef737b', '#8be4d1', '#ffc858', '#96acff'].map(c => new THREE.Color(c))
-const boardSpecs = [
+const boardSpecs: { x:number; z:number; text:string; sub:string; w:number; h:number; raise?:number }[] = [
   { x: garage.x - 0.5, z: garage.z + 1, text: '차량 대여소', sub: 'CAR · MOTO · BIKE', w: 3.9, h: 1.45 },
-  { x: viewingArea.x, z: viewingArea.z + .15, text: '은하수반 게임 아카이브', sub: 'GALAXY GAME ARCHIVE · E', w: 6.7, h: 1.75 },
+  { x: A.x, z: A.z - .39, text: '은하수반 게임 아카이브', sub: 'GALAXY GAME ARCHIVE · E', w: 7.5, h: 1.03, raise: 4.99 },
+  { x: A.x-3.48, z: A.z+8.30, text: '콤보 아레나', sub: 'COMBO ARENA', w: 2.7, h: 1.3, raise: 2.5 },
+  { x: A.x, z: A.z+8.30, text: '드론 월드', sub: 'DRONE WORLD', w: 2.7, h: 1.3, raise: 2.5 },
+  { x: A.x+3.48, z: A.z+8.30, text: '주술 대난투', sub: 'JUJUTSU SMASH', w: 2.7, h: 1.3, raise: 2.5 },
   { x: danceFloor.x, z: danceFloor.z - 5.8, text: '댄스 플로어', sub: 'GALAXY PARTY', w: 3.85, h: 1.45 },
   { x: wallSpot.x, z: wallSpot.z + 0.69, text: '메시지 월', sub: 'GALAXY CLASS', w: 4.4, h: 1.54 },
   { x: stage.x, z: stage.z + 3.1, text: 'ROCKEFELLER PLAZA', sub: 'GRAND CHRISTMAS AWARDS', w: 12, h: 2 },
@@ -250,7 +273,7 @@ export const FestivalScene = memo(function FestivalScene({ people }: { people: R
     <Inst items={trim} distance={125}><boxGeometry /><meshStandardMaterial roughness={0.81} /></Inst>
     <Inst items={lit} distance={130}><boxGeometry /><meshBasicMaterial toneMapped={false} /></Inst>
     {boardSpecs.map(b => <mesh key={b.text} geometry={signGeo} scale={[b.w, b.h, 1]}
-      position={[b.x, height(b.x, b.z) + (b.x === stage.x ? 7.15 : b.x === viewingArea.x ? 3.2 : 1.72), b.z]}>
+      position={[b.x, height(b.x, b.z) + (b.raise ?? (b.x === stage.x ? 7.15 : 1.72)), b.z]}>
       <meshBasicMaterial map={label({ ...b, color: '#b98a54' })} side={THREE.DoubleSide} />
     </mesh>)}
     {cityBuildings.filter(b => b.label).map(b => <mesh key={b.label} geometry={signGeo}
