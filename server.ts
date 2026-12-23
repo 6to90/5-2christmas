@@ -13,7 +13,8 @@ import { Operations, type Role } from './src/operations.ts'
 import { rideCommand, stepRider, type Rider } from './src/train.ts'
 import { letterCommand, letterRecords } from './src/letters.ts'
 import { DatabaseSync, backup } from 'node:sqlite'
-import { WebSocketServer, type WebSocket } from 'ws'
+import { WebSocketServer, type WebSocket, type RawData } from 'ws'
+import { HttpLiveSocket } from './src/http-live-server.ts'
 import {
   arrival,
   counterAt,
@@ -105,6 +106,7 @@ const server = createServer(async (req, res) => {
   res.setHeader('X-Frame-Options', 'DENY')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
+  if (req.url === '/live/poll') return handleHttpPoll(req, res)
   if (req.url !== '/session') return handle(req, res)
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Content-Type', 'application/json')
@@ -170,7 +172,7 @@ const server = createServer(async (req, res) => {
 })
 
 type Client = {
-  ws: WebSocket
+  ws: WebSocket | HttpLiveSocket
   pose: Pose
   expires: number
   last: number
@@ -509,91 +511,143 @@ server.on('upgrade', (req, socket, head) => {
     if (!s) return reject(ticket ? (pending ? 'ticket-expired' : 'ticket-not-found') : 'no-session')
     if (s.expires <= Date.now()) return reject('session-expired')
     if (ops.active(s.id, 'ban')) return reject('banned')
-    sockets.handleUpgrade(req, socket, head, (ws) => {
-      const { id, expires, role } = s
-      const old = online.get(id)
-      old?.ws.close(4001, 'duplicate')
-      if (old) festival.away(id)
-      const hadVehicle = !!fleet.mounted(id)
-      fleet.release(id)
-      const pose: Pose = {
-        ...((old?.ride || hadVehicle ? undefined : old?.pose || saved.get(id)) || { id, ...spawns[id - 1], y: 0, state: 'idle' }),
-      }
-      const c: Client = {
-        ws,
-        pose,
-        expires,
-        last: 0,
-        dx: 0,
-        dz: 0,
-        vy: 0,
-        jump: false,
-        gesture: 'idle',
-        end: 0,
-        ride: null,
-        travel: 0,
-        alive: true,
-        brake: false,
-        role,
-        watching: role === 'SPECTATOR',
-        latency: null,
-        pingAt: 0,
-        vehicles: '',
-        sit: null,
-        fly: false,
-        fvy: 0,
-        mult: 1,
-        sx: 0,
-        sz: 0,
-        inp: { x: 0, z: 0, run: false, jump: false, slide: false },
-        aim: { yaw: 0, pitch: 0 },
-      }
-      online.set(id, c)
-      saved.delete(id)
-      wsDiagnostic('accepted')
-      ws.on('error', () => { wsDiagnostic('socket-error'); ws.terminate() })
-      ws.on('close', (code) => {
-        wsDiagnostic('close:' + code)
-        if (online.get(id) !== c) return
-        if (!c.ride && !fleet.mounted(id)) saved.set(id, pose)
-        else saved.delete(id)
-        fleet.release(id)
-        festival.away(id)
-        voice.leave(id, Date.now())
-        online.delete(id)
-      })
-      ws.on('pong', () => {
-        if (c.pingAt) c.latency = Math.round(performance.now() - c.pingAt)
-        c.alive = true
-      })
-      let start = Date.now(),
-        count = 0
-      ws.on('message', (data, binary) => {
-        if (Date.now() - start >= 1000) {
-          start = Date.now()
-          count = 0
-        }
-        if (online.get(id) !== c || Date.now() >= expires || binary || ++count > 40) {
-          wsDiagnostic('policy-close:' + (online.get(id) !== c ? 'duplicate' : Date.now() >= expires ? 'expired' : binary ? 'binary' : 'message-rate'))
-          return ws.close(1008)
-        }
-        try {
-          receive(c, JSON.parse(data.toString()))
-        } catch (e) {
-          if (e instanceof SyntaxError) ws.close(1007)
-          else {
-            festival.errors++
-            ws.send(JSON.stringify({ error: '저장 상태를 다시 확인해 주세요.' }))
-          }
-        }
-      })
-      recordsPending = true
-    })
+    sockets.handleUpgrade(req, socket, head, (ws) => registerLive(ws, s))
   } catch {
     wsDiagnostic('upgrade-error')
     socket.destroy()
   }
 })
+
+function registerLive(ws: WebSocket | HttpLiveSocket, s: Session) {
+  const { id, expires, role } = s
+  const old = online.get(id)
+  old?.ws.close(4001, 'duplicate')
+  if (old) festival.away(id)
+  const hadVehicle = !!fleet.mounted(id)
+  fleet.release(id)
+  const pose: Pose = {
+    ...((old?.ride || hadVehicle ? undefined : old?.pose || saved.get(id)) || { id, ...spawns[id - 1], y: 0, state: 'idle' }),
+  }
+  const c: Client = {
+    ws,
+    pose,
+    expires,
+    last: 0,
+    dx: 0,
+    dz: 0,
+    vy: 0,
+    jump: false,
+    gesture: 'idle',
+    end: 0,
+    ride: null,
+    travel: 0,
+    alive: true,
+    brake: false,
+    role,
+    watching: role === 'SPECTATOR',
+    latency: null,
+    pingAt: 0,
+    vehicles: '',
+    sit: null,
+    fly: false,
+    fvy: 0,
+    mult: 1,
+    sx: 0,
+    sz: 0,
+    inp: { x: 0, z: 0, run: false, jump: false, slide: false },
+    aim: { yaw: 0, pitch: 0 },
+  }
+  online.set(id, c)
+  saved.delete(id)
+  wsDiagnostic(ws instanceof HttpLiveSocket ? 'accepted-http' : 'accepted')
+  ws.on('error', () => { wsDiagnostic('socket-error'); ws.terminate() })
+  ws.on('close', (code: number) => {
+    wsDiagnostic('close:' + code)
+    if (online.get(id) !== c) return
+    if (!c.ride && !fleet.mounted(id)) saved.set(id, pose)
+    else saved.delete(id)
+    fleet.release(id)
+    festival.away(id)
+    voice.leave(id, Date.now())
+    online.delete(id)
+  })
+  ws.on('pong', () => {
+    if (c.pingAt) c.latency = Math.round(performance.now() - c.pingAt)
+    c.alive = true
+  })
+  let start = Date.now(),
+    count = 0
+  ws.on('message', (data: RawData, binary: boolean) => {
+    if (Date.now() - start >= 1000) {
+      start = Date.now()
+      count = 0
+    }
+    if (online.get(id) !== c || Date.now() >= expires || binary || ++count > 40) {
+      wsDiagnostic('policy-close:' + (online.get(id) !== c ? 'duplicate' : Date.now() >= expires ? 'expired' : binary ? 'binary' : 'message-rate'))
+      return ws.close(1008)
+    }
+    try {
+      receive(c, JSON.parse(data.toString()))
+    } catch (e) {
+      if (e instanceof SyntaxError) ws.close(1007)
+      else {
+        festival.errors++
+        ws.send(JSON.stringify({ error: '저장 상태를 다시 확인해 주세요.' }))
+      }
+    }
+  })
+  recordsPending = true
+}
+
+const pollConnections = new Map<number, HttpLiveSocket>()
+async function handleHttpPoll(req: IncomingMessage, res: import('node:http').ServerResponse) {
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('Content-Type', 'application/json')
+  const reply = (status: number, value: unknown) => {
+    res.statusCode = status
+    res.end(JSON.stringify(value))
+  }
+  try {
+    if (req.method !== 'POST' || !matchesOrigin(req) || req.headers['content-type'] !== 'application/json')
+      return reply(403, { close: 4003 })
+    const current = session(req)
+    if (!current) return reply(401, { close: 4003 })
+    if (ops.active(current.id, 'ban')) return reply(403, { close: 4005 })
+    const chunks: Buffer[] = []
+    let bytes = 0
+    for await (const chunk of req) {
+      if ((bytes += chunk.length) > 64 * 1024) return reply(413, { close: 1008 })
+      chunks.push(chunk)
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString())
+    if (!body || typeof body.id !== 'string' || !/^[a-f0-9-]{36}$/.test(body.id) ||
+        !Array.isArray(body.messages) || body.messages.length > 32 ||
+        body.messages.some((m: unknown) => typeof m !== 'string' || Buffer.byteLength(m) > 4096))
+      return reply(400, { close: 1008 })
+    let ws = pollConnections.get(current.id)
+    if (body.ticket !== undefined) {
+      if (typeof body.ticket !== 'string') return reply(403, { close: 4003 })
+      const pending = socketTickets.get(body.ticket)
+      socketTickets.delete(body.ticket)
+      if (!pending || pending.expires <= Date.now() || pending.session.id !== current.id)
+        return reply(403, { close: 1006 })
+      ws = new HttpLiveSocket(body.id)
+      registerLive(ws, current)
+      pollConnections.set(current.id, ws)
+    }
+    if (!ws) return reply(409, { close: 1006 })
+    if (ws.id !== body.id) return reply(409, { close: 4001 })
+    if (ws.closedCode !== null) return reply(200, { close: ws.closedCode })
+    if (online.get(current.id)?.ws !== ws) return reply(409, { close: 4001 })
+    const now = Date.now()
+    if (now - ws.lastPoll < 90) return reply(429, { close: 1008 })
+    ws.lastPoll = now
+    // The simulation uses the same verified input handler and records path.
+    return reply(200, ws.poll(body.messages))
+  } catch {
+    if (!res.headersSent) reply(400, { close: 1006 })
+  }
+}
 setInterval(() => {
   for (const { ws, alive } of online.values()) if (!alive) ws.terminate()
   for (const c of online.values()) {

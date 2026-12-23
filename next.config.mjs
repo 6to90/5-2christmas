@@ -12,7 +12,7 @@ export default {
       throw new Error('GAME_SERVER_ORIGIN must be an HTTPS origin without a path or trailing slash')
 
     return {
-      beforeFiles: ['/session', '/live'].map(source => ({
+      beforeFiles: ['/session', '/live', '/live/poll'].map(source => ({
         source,
         destination: backend + source,
       })),

@@ -1,5 +1,6 @@
 'use client'
 import { decodeFrame } from './frames'
+import { HttpLiveClient } from './http-live-client'
 import dynamic from 'next/dynamic'
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { rideLabel } from './train'
@@ -54,7 +55,7 @@ function chime(notes = [659, 784, 988]) {
 }
 export default function Village({ me }: { me: { id: number; name: string } }) {
   const captureRef = useRef<(() => void) | null>(null)
-  const socket = useRef<WebSocket | null>(null)
+  const socket = useRef<WebSocket | HttpLiveClient | null>(null)
   const modal = useRef<HTMLDialogElement>(null)
   const [status, setStatus] = useState('연결 중…')
   const [staff, setStaff] = useState<StaffView>()
@@ -143,6 +144,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
       last = 0,
       ids = '',
       lastFrame = 0
+    let useHttp = false
     function connect() {
       void (async () => {
         try {
@@ -155,16 +157,18 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
           }
           if (stopped) return
           const socketOrigin = (process.env.GAME_SERVER_ORIGIN || location.origin).replace(/^http/, 'ws')
-          const ws = new WebSocket(socketOrigin + '/live?ticket=' + encodeURIComponent(current.ticket))
+          const ws = useHttp ? new HttpLiveClient(current.ticket) : new WebSocket(socketOrigin + '/live?ticket=' + encodeURIComponent(current.ticket))
+          const deadline = window.setTimeout(() => { if (ws.readyState === 0) ws.close() }, 6000)
           ws.binaryType = 'arraybuffer'
           socket.current = ws
           lastFrame = performance.now()
           ws.onopen = () => {
+            clearTimeout(deadline)
             voiceClient.attach(d => ws.send(JSON.stringify(d)), me.id)
             retry = 0
             setStatus('')
           }
-          ws.onmessage = (e) => {
+          ws.onmessage = (e: MessageEvent) => {
             const m = typeof e.data === 'string' ? JSON.parse(e.data) : decodeFrame(new Uint8Array(e.data))
             if (m.error) notify(m.error)
             if (m.ok) {
@@ -251,7 +255,8 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
                           : ''),
             )
           }
-          ws.onclose = (e) => {
+          ws.onclose = (e: CloseEvent) => {
+            clearTimeout(deadline)
             if (stopped) return
             resetInput()
             if (e.code === 4004 || e.code === 4005 || e.code === 4010) {
@@ -265,6 +270,17 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             }
             if (e.code === 4001) {
               setStatus('다른 창에서 접속했습니다.')
+              return
+            }
+            if (e.code === 4003) { location.reload(); return }
+            if (e.code === 1008 || e.code === 1007) {
+              setStatus('연결이 제한되었습니다. 새로고침해 주세요.')
+              return
+            }
+            if (!useHttp && (e.code === 1006 || e.code === 1000)) {
+              useHttp = true
+              setStatus('호환 연결 중…')
+              timer = window.setTimeout(connect, 300)
               return
             }
             setStatus('연결이 끊겼어요 · 재연결 중…')

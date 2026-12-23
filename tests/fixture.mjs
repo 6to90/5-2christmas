@@ -27,10 +27,21 @@ export async function launch(port, db = ':memory:', ttl = 600000) {
   }
   try {
     await Promise.race([
-      (async () => {
-        for await (const msg of child.stdout) if (msg.toString().includes('Village listening')) return
-        throw Error('Startup failed')
-      })(),
+      new Promise((resolve, reject) => {
+        // Keep stdout drained after startup; breaking an async iterator destroys
+        // the pipe and makes subsequent server diagnostics throw EPIPE.
+        let startup = ''
+        const onData = chunk => {
+          startup = (startup + chunk.toString()).slice(-4096)
+          if (startup.includes('Village listening')) {
+            child.stdout.off('data', onData)
+            child.stdout.resume()
+            resolve()
+          }
+        }
+        child.stdout.on('data', onData)
+        child.once('exit', () => reject(Error('Startup failed')))
+      }),
       delay(15000, null, { ref: false }).then(() => {
         throw Error('timeout')
       }),
