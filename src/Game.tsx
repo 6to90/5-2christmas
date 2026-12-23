@@ -3,6 +3,7 @@ import { EspTag } from './Esp'
 import { ParkScene } from './ParkScene'
 import { Loader } from '@react-three/drei'
 import { Canvas, useFrame } from '@react-three/fiber'
+import { EconomyGeometry } from './Instanced'
 import { memo, Suspense, useEffect, useRef, useState } from 'react'
 import type { Group } from 'three'
 import { input, resetInput } from './input'
@@ -280,11 +281,12 @@ export default memo(function Game({
           }
         }}
         shadows={!low}
-        dpr={low ? 0.72 : [1, 1.25]}
+        dpr={low ? 0.55 : [1, 1.25]}
         camera={{ fov: touch ? 72 : 60, near: 0.06, far: 610 }}
-        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        gl={{ antialias: !low, powerPreference: 'high-performance' }}
       >
         <QualityGovernor low={low} useLow={useLow} />
+        <EconomyGeometry.Provider value={low}>
         <Suspense fallback={null}>
           {staff && online.filter(n => n !== id).map(n => <EspTag key={n} id={n} name={records.people.find(p => p.id === n)?.name || '#' + n} />)}
           <ParkScene />
@@ -303,6 +305,7 @@ export default memo(function Game({
               ))}
           </Avatars>
         </Suspense>
+        </EconomyGeometry.Provider>
       </Canvas>
       <Loader />
       {touchCapable && <Touch active={touch} photo={photo} driving={input.poses.get(id)?.state === 'drive'} />}

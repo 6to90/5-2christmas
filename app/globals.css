@@ -568,6 +568,7 @@ dialog.archive-dialog[open]:has(.game-archive.playing) {
 dialog.archive-dialog[open]:has(.game-archive.playing) > .bar,
 dialog.archive-dialog[open]:has(.game-archive.playing) > div[role="status"] { display: none; }
 .game-archive.playing { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 0; }
+.game-archive.playing:fullscreen { width: 100vw; height: 100dvh; background: #081126; color: #fff; }
 .game-archive.playing .archive-game-head {
   flex: 0 0 auto; padding: max(5px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 5px max(8px, env(safe-area-inset-left));
   background: #0b1930; border-bottom: 1px solid #a9bac237; gap: 4px;

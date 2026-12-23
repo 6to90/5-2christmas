@@ -319,7 +319,7 @@ export function Scene({ player,records,open,low,found }: { records:Records; open
   return (
     <>
       <color attach="background" args={['#101d42']} />
-      <fog attach="fog" args={['#263765', 48, 200]} />
+      <fog attach="fog" args={['#263765', low?30:48, low?100:200]} />
       <hemisphereLight args={['#5f7cc4', '#c9d6f2', 0.9]} />
       <Moon target={player} />
       <NewYork/>
@@ -338,11 +338,10 @@ export function Scene({ player,records,open,low,found }: { records:Records; open
       <PlazaFireworks low={low}/>
       <DeveloperBoard />
       <Vehicles />
-      <Aurora/>
+      {!low && <Aurora/>}
       <TreeLights bulbs={treeBulbs} pulse />
       <TreeLights bulbs={festoon} r={0.045} />
-      <Halos />
-      <Smoke />
+      {!low && <><Halos /><Smoke /></>}
       <Snow low={low}/>
     </>
   )

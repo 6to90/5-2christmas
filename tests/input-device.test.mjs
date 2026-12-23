@@ -31,3 +31,12 @@ test('H opens operations only for authorized staff, not ordinary players or typi
   assert.ok(!allowed('SUPER_ADMIN',true,false,false,true))
   assert.ok(!allowed('SUPER_ADMIN',true,false,false,false,'KeyJ'))
 })
+
+test('economy draw range preserves unmarked local-coordinate groups and restores configured world range', async()=>{
+  const {staticDrawRange}=await import('../src/input-device.ts');
+  assert.equal(staticDrawRange(undefined,true),Infinity);
+  assert.equal(staticDrawRange(undefined,false),Infinity);
+  assert.equal(staticDrawRange(165,true),88);
+  assert.equal(staticDrawRange(165,false),165);
+  assert.equal(staticDrawRange(60,true),60);
+})

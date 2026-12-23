@@ -18,3 +18,8 @@ export function operationsShortcut(code: string, repeat: boolean, typing: boolea
   return code === 'KeyH' && !repeat && !typing && !photo && admin &&
     (role === 'SUPER_ADMIN' || role === 'OPERATOR')
 }
+
+/** Distance culling is only safe for explicitly world-space instance batches. */
+export function staticDrawRange(distance: number | undefined, economy: boolean) {
+  return distance === undefined ? Infinity : economy ? Math.min(distance, 88) : distance
+}

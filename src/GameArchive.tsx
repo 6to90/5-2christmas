@@ -32,6 +32,7 @@ export function GameArchive({ onExit }: { onExit: () => void }) {
   const [doc, setDoc] = useState('')
   const [error, setError] = useState('')
   const frame = useRef<HTMLIFrameElement>(null)
+  const fullscreenRoot = useRef<HTMLElement>(null)
   const nonce = useRef('')
   const activeRequest = useRef<AbortController | null>(null)
   const mounted = useRef(true)
@@ -50,8 +51,8 @@ export function GameArchive({ onExit }: { onExit: () => void }) {
       if (document.fullscreenElement) {
         await document.exitFullscreen()
         ownsFullscreen.current = false
-      } else if (document.documentElement.requestFullscreen) {
-        await document.documentElement.requestFullscreen()
+      } else if (fullscreenRoot.current?.requestFullscreen) {
+        await fullscreenRoot.current.requestFullscreen()
         ownsFullscreen.current = true
       } else setFullscreenHint('이 기기에서는 브라우저 화면을 최대 크기로 사용해요.')
     } catch {
@@ -113,7 +114,7 @@ export function GameArchive({ onExit }: { onExit: () => void }) {
     document.exitPointerLock?.()
   }
   const game = games.find(g => g.id === selected)
-  return <section className={game ? "game-archive playing" : "game-archive"}>
+  return <section ref={fullscreenRoot} className={game ? "game-archive playing" : "game-archive"}>
     {game ? <>
       <div className="archive-game-head">
         <div><strong>{game.title}</strong>{fullscreenHint && <small aria-live="polite">{fullscreenHint}</small>}</div>

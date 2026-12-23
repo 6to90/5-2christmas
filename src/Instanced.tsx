@@ -1,10 +1,13 @@
 'use client'
 import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { batches } from './batches'
+import { staticDrawRange } from './input-device'
 import type { Item } from './world'
+
+export const EconomyGeometry = createContext(false)
 
 export const MODELS = [
   'tree-star',
@@ -83,42 +86,44 @@ function Part({ mesh, items, cast }: { mesh: THREE.Mesh; items: Item[]; cast: bo
   )
 }
 
-// Large shared batches span both districts. Compact only after the camera moves 8m.
+// Large shared batches span both districts. Keep a full immutable copy so
+// switching quality can restore every instance, never cull a culled buffer.
 export function useStaticRange(ref: React.RefObject<THREE.InstancedMesh>, items: unknown[], distance?: number) {
-  const source = useRef<{
-    x: number
-    z: number
-    matrices: THREE.BufferAttribute
-    colors?: THREE.BufferAttribute
-  } | null>(null)
-  useLayoutEffect(() => {
-    if (!distance) return
-    const m = ref.current
-    source.current = {
-      x: Infinity,
-      z: Infinity,
-      matrices: m.instanceMatrix.clone(),
-      colors: m.instanceColor?.clone(),
+  const low=useContext(EconomyGeometry)
+  const range=staticDrawRange(distance,low)
+  const source=useRef<{ x:number;z:number;range:number;matrices:THREE.BufferAttribute;colors?:THREE.BufferAttribute }|null>(null)
+  useLayoutEffect(()=>{
+    // Only batches explicitly marked as world-space can use a distance limit.
+    // Train/indoor models may be in a moving local coordinate system.
+    if(distance===undefined){source.current=null;return}
+    const m=ref.current
+    m.count=items.length
+    source.current={x:Infinity,z:Infinity,range:Infinity,matrices:m.instanceMatrix.clone(),colors:m.instanceColor?.clone()}
+  },[ref,items,distance])
+  useFrame(({camera})=>{
+    const cache=source.current
+    if(!cache)return
+    const {x,z}=camera.position,mesh=ref.current
+    if(range===Infinity){
+      if(cache.range===Infinity)return
+      mesh.instanceMatrix.copy(cache.matrices)
+      if(cache.colors&&mesh.instanceColor)mesh.instanceColor.copy(cache.colors)
+      mesh.count=items.length;mesh.instanceMatrix.needsUpdate=true
+      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
+      cache.range=Infinity
+      return
     }
-  }, [ref, items, distance])
-  useFrame(({ camera }) => {
-    const cache = source.current
-    if (!cache || !distance) return
-    const { x, z } = camera.position
-    if ((cache.x - x) ** 2 + (cache.z - z) ** 2 < 64) return
-    cache.x = x
-    cache.z = z
-    const mesh = ref.current
-    const data = cache.matrices.array
-    let count = 0
-    for (let i = 0; i < items.length; i++) {
-      if ((data[i * 16 + 12] - x) ** 2 + (data[i * 16 + 14] - z) ** 2 > distance * distance) continue
-      mesh.instanceMatrix.copyAt(count, cache.matrices, i)
-      if (cache.colors) mesh.instanceColor!.copyAt(count, cache.colors, i)
+    if(cache.range===range&&(cache.x-x)**2+(cache.z-z)**2<64)return
+    cache.x=x;cache.z=z;cache.range=range
+    const data=cache.matrices.array
+    let count=0
+    for(let i=0;i<items.length;i++){
+      if((data[i*16+12]-x)**2+(data[i*16+14]-z)**2>range*range)continue
+      mesh.instanceMatrix.copyAt(count,cache.matrices,i)
+      if(cache.colors)mesh.instanceColor!.copyAt(count,cache.colors,i)
       count++
     }
-    mesh.count = count
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.count=count;mesh.instanceMatrix.needsUpdate=true
+    if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
   })
 }
