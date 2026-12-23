@@ -24,7 +24,8 @@ test('developer board is accessible in Midtown without intersecting the full ros
   }
 })
 test('developer letter is a static complete message, not a student data feed', () => {
-  assert.equal(developerLetter.author,'김예성')
+  assert.equal(developerLetter.author,'최우경, 박현준, 김예성')
+  assert.equal(developerLetter.title,'은하수반에게')
   assert.ok(developerLetter.paragraphs.length>=5)
   assert.ok(developerLetter.paragraphs.some(p=>p.includes('6학년')))
   assert.match(developerLetter.closing,/MERRY CHRISTMAS/)

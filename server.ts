@@ -1,4 +1,5 @@
 import { initialize } from './src/database.ts'
+import { classLaunchGeneration, isClassLaunchDatabase, worldDatabasePath } from './src/world-database.ts'
 import { encodeFrame } from './src/frames.ts'
 import { Fleet } from './src/vehicles.ts'
 import { Festival, validText as valid } from './src/festival-server.ts'
@@ -50,7 +51,9 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 const token = () => randomBytes(32).toString('base64url')
 const spawns = getSpawns()
 process.umask(0o077)
-const dbPath = process.env.GAME_DB || (dev ? '.private/dev.sqlite' : '')
+const configuredDbPath = process.env.GAME_DB || (dev ? '.private/dev.sqlite' : '')
+const dbPath = worldDatabasePath(configuredDbPath, origin, dev)
+const classLaunch = isClassLaunchDatabase(origin, dev, configuredDbPath)
 if (!dbPath)
   throw Error('Check GAME_DB')
 const adminCode = process.env.GAME_ADMIN_CODE
@@ -131,6 +134,11 @@ const server = createServer(async (req, res) => {
   }
   try {
     if (req.method === 'GET') {
+      // A coarse, record-free deployment verification signal. No names, counts or secrets.
+      if (classLaunch) {
+        res.setHeader('X-Map-Generation', classLaunchGeneration)
+        res.setHeader('X-Map-Empty', db.prepare('SELECT 1 FROM people LIMIT 1').get() ? 'no' : 'yes')
+      }
       const s = session(req)
       if (s && ops.active(s.id, 'ban')) return reply(403, '접속이 제한되었습니다. 운영자에게 문의해 주세요.')
       if (s && limited(req, 'ticket', 120)) return reply(429, '잠시 후 다시 연결해 주세요.')

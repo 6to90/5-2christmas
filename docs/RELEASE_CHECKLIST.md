@@ -40,3 +40,12 @@ Node 서버에서 `npm run build` 후 `npm start`를 실행한다. 포트에 직
 Railway를 사용하는 경우 저장소의 `main`을 단일 서비스에 연결한다. 볼륨을 `/data`에 마운트하고 `GAME_DB=/data/christmas.sqlite`, `GAME_HOST=0.0.0.0`으로 지정한다. Railway가 제공하는 `PORT`를 사용한다. 빌드 명령은 `npm run build`, 시작 명령은 `npm start`, 헬스체크는 `/session`을 사용한다. Railway에서 발급한 HTTPS 주소를 Vercel의 `GAME_SERVER_ORIGIN`에 넣는다. [Railway 볼륨](https://docs.railway.com/volumes/reference) · [Railway 헬스체크](https://docs.railway.com/deployments/healthchecks)
 
 Vercel 운영 주소의 `GET /session`이 접속 전에는 `200`과 `null`을 반환하는지 확인한다. 별도 테스트 초대로 로그인해 보안 쿠키 발급, 익명 WebSocket 거절, 인증된 `/live` 접속, 두 브라우저 사이의 이동 반영을 확인한다.
+
+
+### 2026-12-24 반 공개 초기화
+운영 원점 `https://5-2christmas.vercel.app`에서는 기존 `GAME_DB` 경로에
+`.2026-12-24-class-launch.sqlite`를 붙인 영속 파일을 사용한다. 기존 테스트 DB와
+저널을 수정하지 않으며, 새 파일에는 이전 계정이나 기록을 복사하지 않는다.
+재배포·재시작 시 동일한 새 파일을 계속 사용하므로 실제 행사 기록을 다시 초기화하지 않는다.
+관리 스크립트는 활성 파일의 정확한 경로를 `--db`로 지정한다.
+외부 Firebase 데이터는 이 초기화 범위에 포함하지 않는다.
