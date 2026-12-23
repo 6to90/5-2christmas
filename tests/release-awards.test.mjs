@@ -3,7 +3,12 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { initialize } from '../src/database.ts'
 import { Festival } from '../src/festival-server.ts'
+import { awards } from '../src/world.ts'
 import { launch, invites } from './fixture.mjs'
+
+test('awards list contains only the three active categories', () => {
+  assert.deepEqual(awards, ['분위기 메이커', '리액션왕', '숨은 능력자'])
+})
 
 test('external winners are admin-only, validated and kept secret until the award reveal', () => {
   const db = new DatabaseSync(':memory:')

@@ -831,7 +831,7 @@ export function counterAt(x:number,z:number) {
 }
 
 // The first three IDs are used by existing SQLite ballots.
-export const awards = ['분위기 메이커', '리액션왕', '숨은 MVP', '개그왕', '친절왕', '팀플레이어', '패션왕', '베스트 메이트']
+export const awards = ['분위기 메이커', '리액션왕', '숨은 능력자']
 export const ornaments = ['🔔','⭐','🎁','❤️','❄️','🧦','🍬']
 export const ornamentColors = ['#c0392b', '#d4a017', '#2e6fd1', '#e8ecf5', '#2f9e5b']
 export type Letter = { id:number; icon:number; color:number; message:string; recipient:number }
