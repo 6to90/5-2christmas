@@ -2,7 +2,7 @@
 import { EspTag } from './Esp'
 import { ParkScene } from './ParkScene'
 import { Loader } from '@react-three/drei'
-import { Canvas } from '@react-three/fiber'
+import { Canvas, useFrame } from '@react-three/fiber'
 import { memo, Suspense, useEffect, useRef, useState } from 'react'
 import type { Group } from 'three'
 import { input, resetInput } from './input'
@@ -119,6 +119,28 @@ function Touch({ photo, driving }: { photo: boolean; driving: boolean }) {
   )
 }
 
+// Automatically reduce expensive effects only after sustained low FPS.
+function QualityGovernor({ low, useLow }: { low: boolean; useLow: () => void }) {
+  const tracker = useRef({ start: 0, frames: 0, elapsed: 0, lowered: false })
+  useFrame((_, dt) => {
+    const t = tracker.current
+    if (low || t.lowered || document.hidden) return
+    t.start += Math.min(dt, .1)
+    if (t.start < 4) return
+    t.frames++
+    t.elapsed += Math.min(dt, .2)
+    if (t.elapsed >= 2.5) {
+      if (t.frames / t.elapsed < 38) {
+        t.lowered = true
+        useLow()
+      }
+      t.elapsed = 0
+      t.frames = 0
+    }
+  })
+  return null
+}
+
 export default memo(function Game({
   id,
   online,
@@ -215,10 +237,11 @@ export default memo(function Game({
           }
         }}
         shadows={!low}
-        dpr={low ? 0.72 : [1, 1.75]}
+        dpr={low ? 0.72 : [1, 1.25]}
         camera={{ fov: touch ? 72 : 60, near: 0.06, far: 610 }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >
+        <QualityGovernor low={low} useLow={useLow} />
         <Suspense fallback={null}>
           {staff && online.filter(n => n !== id).map(n => <EspTag key={n} id={n} name={records.people.find(p => p.id === n)?.name || '#' + n} />)}
           <ParkScene />

@@ -164,6 +164,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
           lastFrame = performance.now()
           ws.onopen = () => {
             clearTimeout(deadline)
+            input.httpMode = ws instanceof HttpLiveClient
             voiceClient.attach(d => ws.send(JSON.stringify(d)), me.id)
             retry = 0
             setStatus('')
@@ -206,6 +207,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             }
             if (!m.poses) return
             lastFrame = performance.now()
+            input.poseAt = lastFrame
             retry = 0
             setStatus('')
             input.train = m.train
@@ -258,6 +260,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
           ws.onclose = (e: CloseEvent) => {
             clearTimeout(deadline)
             if (stopped) return
+            input.httpMode = false
             resetInput()
             if (e.code === 4004 || e.code === 4005 || e.code === 4010) {
               setStaff(undefined)
@@ -319,7 +322,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
       clearInterval(interval)
       clearTimeout(timer)
       socket.current?.close()
-      input.watching = input.photo = false
+      input.watching = input.photo = input.httpMode = false
       input.vehicles = []
       input.festival = undefined
       input.effects = []

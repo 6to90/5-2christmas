@@ -19,6 +19,16 @@ export class HttpLiveClient {
 
   send(data: string) {
     if (this.readyState !== 1) return
+    // Only consecutive movement updates are coalesced; actions/text retain order.
+    try {
+      const current = JSON.parse(data)
+      const previous = JSON.parse(this.outgoing.at(-1) || 'null')
+      if (previous && (current.type === 'input' || current.type === 'drive') && previous.type === current.type) {
+        if (current.type === 'input') current.jump = !!(previous.jump || current.jump)
+        this.outgoing[this.outgoing.length - 1] = JSON.stringify(current)
+        return
+      }
+    } catch { /* server validates malformed packets */ }
     if (this.outgoing.length >= 32) {
       this.finish(1013)
       return
@@ -72,8 +82,12 @@ export class HttpLiveClient {
         const bytes = Uint8Array.from(atob(value.frame), c => c.charCodeAt(0))
         this.onmessage?.(new MessageEvent('message', { data: bytes.buffer }))
       }
-      if (Number(this.readyState) !== 3)
-        this.timer = window.setTimeout(() => void this.poll(), Math.max(100, 250 - (performance.now() - started)))
+      if (Number(this.readyState) !== 3) {
+        const active = this.outgoing.length > 0 || messages.length > 0
+        const period = active ? 155 : 215
+        // Never stack concurrent requests or add a full fixed delay after a slow response.
+        this.timer = window.setTimeout(() => void this.poll(), Math.max(65, period - (performance.now() - started)))
+      }
     } catch {
       if (Number(this.readyState) !== 3) this.finish(1006)
     } finally {

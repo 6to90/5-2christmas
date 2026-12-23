@@ -45,8 +45,8 @@ test('HTTP transport preserves existing authentication and serves 26 clients in 
     assert.equal(v.close, null)
     return v.frame ? decodeFrame(Buffer.from(v.frame, 'base64')) : null
   }
-  for (let round = 0; round < 8; round++) {
-    await delay(250)
+  for (let round = 0; round < 18; round++) {
+    await delay(160)
     const all = await Promise.all(peers.map(p => read(p)))
     assert.ok(all.every(v => v?.poses.length === 26))
   }

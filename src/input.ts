@@ -23,6 +23,8 @@ export const input = {
   train: 0,
   trainTime: 0,
   poses: new Map<number, Pose>(),
+  httpMode: false,
+  poseAt: 0,
   vehicles: [] as Vehicle[],
   chase: true,
   first: false,
@@ -43,7 +45,7 @@ export function resetInput() {
   input.jump = false
   input.boost = false
 }
-export function movement(driving = false) {
+export function movement(driving = false, consumeJump = true) {
   const k = input.keys
   const fw = Number(k.has('KeyW') || k.has('ArrowUp')) - Number(k.has('KeyS') || k.has('ArrowDown')) + input.joyY
   const rt = Number(k.has('KeyD') || k.has('ArrowRight')) - Number(k.has('KeyA') || k.has('ArrowLeft')) + input.joyX
@@ -51,7 +53,7 @@ export function movement(driving = false) {
   const s = Math.sin(input.yaw),
     c = Math.cos(input.yaw)
   const jump = input.jump || k.has('Space')
-  input.jump = false
+  if (consumeJump) input.jump = false
   if (driving) return {
     type: 'drive',
     x: -rt * scale,

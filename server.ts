@@ -640,7 +640,7 @@ async function handleHttpPoll(req: IncomingMessage, res: import('node:http').Ser
     if (ws.closedCode !== null) return reply(200, { close: ws.closedCode })
     if (online.get(current.id)?.ws !== ws) return reply(409, { close: 4001 })
     const now = Date.now()
-    if (now - ws.lastPoll < 90) return reply(429, { close: 1008 })
+    if (now - ws.lastPoll < 55) return reply(429, { close: 1008 })
     ws.lastPoll = now
     // The simulation uses the same verified input handler and records path.
     return reply(200, ws.poll(body.messages))
@@ -678,7 +678,7 @@ setInterval(() => {
     }
     const p = c.pose
     if (c.watching) continue
-    const active = now - c.last < 450 && !festival.frozen(id)
+    const active = now - c.last < (c.ws instanceof HttpLiveSocket ? 750 : 450) && !festival.frozen(id)
     if (c.sit !== null) {
       if (active && (c.dx || c.dz || c.jump)) c.sit = null
       else { p.state = 'sit'; continue }
