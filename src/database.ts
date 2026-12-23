@@ -27,7 +27,8 @@ export function initialize(db: DatabaseSync) {
     }
   } else if (String(existing.sql).replace('"people"', 'people') !== people(CAPACITY))
     throw Error('Unknown people schema')
-  db.exec(`CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY REFERENCES people, title TEXT, story TEXT);
+  db.exec(`CREATE TABLE IF NOT EXISTS account_recovery(id INTEGER PRIMARY KEY REFERENCES people, code_hash TEXT NOT NULL UNIQUE);
+    CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY REFERENCES people, title TEXT, story TEXT);
     CREATE TABLE IF NOT EXISTS letters(id INTEGER PRIMARY KEY REFERENCES people, icon INTEGER, message TEXT);
     CREATE TABLE IF NOT EXISTS votes(id INTEGER REFERENCES people, category INTEGER CHECK(category BETWEEN 0 AND 7), candidate INTEGER REFERENCES people, PRIMARY KEY(id,category));
     CREATE TABLE IF NOT EXISTS festival_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);

@@ -83,6 +83,10 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
     [lost, setLost] = useState(false)
   const [found, collect] = useState<number[]>([])
   const [zoom, setZoom] = useState(input.zoom)
+  const [recoveryCode, setRecoveryCode] = useState('')
+  const [recoverySaved, setRecoverySaved] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
+
   const show = useCallback((tab: string, n = 0, l = 0) => {
     resetInput()
     document.exitPointerLock?.()
@@ -99,6 +103,26 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
   const open = useCallback((id: number) => show('이벤트', id ? 2 : 0, id), [show])
   const fail = useCallback(() => setLost(true), [])
   const useLow = useCallback(() => setLow(true), [])
+  function prepareLogout() {
+    setRecoveryCode(Array.from(crypto.getRandomValues(new Uint8Array(16)), v => v.toString(16).padStart(2, '0')).join(''))
+    setRecoverySaved(false)
+    show('로그아웃')
+  }
+  async function logout() {
+    if (!recoverySaved || loggingOut) return
+    setLoggingOut(true)
+    try {
+      const res = await fetch('/session', { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recoveryCode }) })
+      const value = await res.json()
+      if (!res.ok || !value?.loggedOut) {
+        notify(typeof value === 'string' ? value : '로그아웃을 실패했어요. 복구 코드를 보관한 후 다시 시도해 주세요.')
+        return
+      }
+      location.replace('/')
+    } catch { notify('연결을 확인해 주세요. 복구 코드는 꼭 보관해 주세요.') }
+    finally { setLoggingOut(false) }
+  }
   function send(m: object) {
     if (socket.current?.readyState === 1) socket.current.send(JSON.stringify(m))
     else notify('연결을 복구한 후 다시 시도해 주세요.')
@@ -276,7 +300,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
               setStatus('다른 창에서 접속했습니다.')
               return
             }
-            if (e.code === 4003) { location.reload(); return }
+            if (e.code === 4003 || e.code === 4006) { location.replace('/'); return }
             if (e.code === 1008 || e.code === 1007) {
               setStatus('연결이 제한되었습니다. 새로고침해 주세요.')
               return
@@ -461,7 +485,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
         </nav>
       ) : watching && data ? (
         <Spectator key={cameraVersion} people={data.people} online={online} watch={watch} exit={exitWatch}
-          manage={() => show('관리')} locked={staff.role === 'SPECTATOR'} />
+          manage={() => show('관리')} logout={prepareLogout} locked={staff.role === 'SPECTATOR'} />
       ) : (
         <>
           <header className="hud">
@@ -566,6 +590,25 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             </div>
           </>
         )}
+        {panel === '로그아웃' && (
+          <>
+            <h2>로그아웃할까요?</h2>
+            <p>기존 계정의 편지와 기록은 유지돼요. 다시 입장할 때 닉네임과 아래 일회용 복구 코드가 필요해요.</p>
+            <label>내 복구 코드
+              <input aria-label="복구 코드" value={recoveryCode} readOnly onFocus={e => e.target.select()} />
+            </label>
+            <button onClick={async () => {
+              try { await navigator.clipboard.writeText(recoveryCode); notify('복구 코드를 복사했어요. 안전한 곳에 저장해 주세요.') }
+              catch { notify('코드를 직접 선택해 복사해 주세요.') }
+            }}>복구 코드 복사</button>
+            <label className="choice"><input type="checkbox" checked={recoverySaved} disabled={loggingOut}
+              onChange={e => setRecoverySaved(e.target.checked)} />복구 코드를 안전한 곳에 저장했어요.</label>
+            <button className="gold" disabled={!recoverySaved || loggingOut} onClick={logout}>
+              {loggingOut ? '로그아웃 중…' : '로그아웃'}
+            </button>
+            <button disabled={loggingOut} onClick={() => show('설정')}>취소</button>
+          </>
+        )}
         {panel === '설정' && (
           <>
             <label>기본 시점
@@ -616,6 +659,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
               촬영 모드
             </button>
             <button onClick={() => travel(0)}>시작 광장으로 복귀</button>
+            <button onClick={prepareLogout}>로그아웃</button>
             <p>PC에서는 M으로 지도, V로 인사, E로 상호작용합니다. 마우스 고정은 Esc로 풀 수 있어요.</p>
             <p>터치 화면 왼쪽을 밀어 이동하고 끝까지 밀어 달리세요. 오른쪽을 드래그하면 시점이 바뀝니다.</p>
           </>

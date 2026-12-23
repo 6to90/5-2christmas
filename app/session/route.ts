@@ -7,3 +7,5 @@ function unavailable() {
 
 export const GET = unavailable
 export const POST = unavailable
+
+export const DELETE = unavailable
