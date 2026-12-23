@@ -109,13 +109,8 @@ export class Festival {
     return this.db.prepare('SELECT id,category FROM votes UNION ALL SELECT id,category FROM extra_votes').all()
   }
 
-  vote(id: number, index: number, candidate: number) {
-    if (this.voting !== 'open' || !integer(index, this.categories.length) || !integer(candidate)) return 0
-    const { candidates } = this.categories[index]
-    if (candidates.length && !candidates.includes(candidate)) return 0
-    const table = index < awards.length ? 'votes' : 'extra_votes'
-    return this.db.prepare(`INSERT OR IGNORE INTO ${table} SELECT ?,?,id FROM people WHERE id=?`)
-      .run(id, index, candidate).changes
+  vote(_id: number, _index: number, _candidate: number) {
+    return 0
   }
 
   private closeVoting() {
