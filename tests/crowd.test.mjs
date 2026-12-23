@@ -75,7 +75,6 @@ test('40 simultaneous joins, moving players, submissions and group reconnect', {
         for (const event of [
           { type: 'letter', index: 1, message: '눈'.repeat(500) },
           { type: 'memory', title: '첫눈', story: '별'.repeat(500) },
-          { type: 'vote', index: 0, candidate: 1 },
         ])
           p.ws.send(JSON.stringify(event))
       }
@@ -85,7 +84,7 @@ test('40 simultaneous joins, moving players, submissions and group reconnect', {
   const healthy = (p) =>
     p.records?.letters.length === 40 &&
     p.records.memories.length === 40 &&
-    p.records.voted.includes(0) && !p.records.ranks.length &&
+    !p.records.voted.length && !p.records.ranks.length &&
     !p.errors &&
     p.ws.readyState === 1
   assert.ok(peers.every((p) => healthy(p) && p.frames >= 250))

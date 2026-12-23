@@ -6,7 +6,7 @@
     "build": "next build",
     "start": "NODE_ENV=production node server.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

@@ -4,7 +4,7 @@ import { Fleet } from './src/vehicles.ts'
 import { Festival, validText as valid } from './src/festival-server.ts'
 import next from 'next'
 import { createServer, type IncomingMessage } from 'node:http'
-import { randomBytes, createHash } from 'node:crypto'
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { SEATS, nearSeat, standSpots } from './src/park.ts'
@@ -54,6 +54,8 @@ const dbPath = process.env.GAME_DB || (dev ? '.private/dev.sqlite' : '')
 if (!dbPath)
   throw Error('Check GAME_DB')
 const adminCode = process.env.GAME_ADMIN_CODE
+const classCode = process.env.GAME_CLASS_CODE?.trim() || ''
+const sameCode = (a: string, b: string) => timingSafeEqual(Buffer.from(hash(a), 'hex'), Buffer.from(hash(b), 'hex'))
 const adminInvite = adminCode ? hash(adminCode) : null
 if (dev && dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true })
 const db = new DatabaseSync(dbPath)
@@ -132,7 +134,7 @@ const server = createServer(async (req, res) => {
       const s = session(req)
       if (s && ops.active(s.id, 'ban')) return reply(403, '접속이 제한되었습니다. 운영자에게 문의해 주세요.')
       if (s && limited(req, 'ticket', 120)) return reply(429, '잠시 후 다시 연결해 주세요.')
-      return reply(200, s ? { id: s.id, name: s.name, ticket: issueSocketTicket(s) } : null)
+      return reply(200, s ? { id: s.id, name: s.name, ticket: issueSocketTicket(s) } : classCode ? { requiresClassCode: true } : null)
     }
     if (req.method !== 'POST' || !matchesOrigin(req) || req.headers['content-type'] !== 'application/json')
       return reply(403, '입장 요청을 확인해 주세요.')
@@ -149,8 +151,12 @@ const server = createServer(async (req, res) => {
     if (!valid(name, 20) || !/^[\p{L}\p{N}_ -]+$/u.test(name))
       return reply(400, '닉네임은 글자, 숫자, 공백, _ 또는 -로 20자까지 입력해 주세요.')
     const suppliedCode = typeof body.code === 'string' ? body.code.trim() : ''
-    const invite = adminCode && suppliedCode === adminCode ? adminInvite! : hash(token())
-    if (body.staff && (!adminCode || suppliedCode !== adminCode)) return reply(403, '운영자 인증을 확인해 주세요.')
+    const isAdmin = !!adminCode && sameCode(suppliedCode, adminCode)
+    const invite = isAdmin ? adminInvite! : hash(token())
+    if (body.staff && !isAdmin) return reply(403, '운영자 인증을 확인해 주세요.')
+    if (classCode && !(body.staff && isAdmin) &&
+        (typeof body.classCode !== 'string' || !sameCode(body.classCode.trim(), classCode)))
+      return reply(403, '우리 반 입장 코드를 확인해 주세요.')
     const secret = token(),
       expires = Date.now() + 7 * 86400000
     // The admin code is the credential: it finds the admin account whatever nickname was typed (no more mismatch lock-out).
@@ -265,6 +271,8 @@ function control(c: Client, m: Record<string, unknown>, now: number) {
     return true
   }
   if (!admin) return '관리자만 실행할 수 있어요.'
+  if (type === 'admin' && ['confirmExternalVoting','externalWinners'].includes(String(action)) && c.role !== 'SUPER_ADMIN')
+    return '외부 시상 결과는 총관리자만 확정할 수 있습니다.'
   if (type === 'manage') {
     if (typeof target !== 'number' || !Number.isSafeInteger(target)) return '대상을 선택하세요.'
     const person = db.prepare('SELECT invite FROM people WHERE id=?').get(target)

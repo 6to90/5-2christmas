@@ -356,6 +356,7 @@ export class Festival {
       reports: this.db.prepare('SELECT target,COUNT(*) count FROM player_reports GROUP BY target').all() as unknown as { target: number; count: number }[],
       questions: this.questions(),
       errors: this.errors,
+      awardWinners: this.snapshot.map(ids => [...ids]),
     }
     const q = m?.phase === 'running' ? m.questions[m.questionIndex] : undefined
     const previous = m?.questions[m.questionIndex - (m.phase === 'finished' ? 0 : 1)]
@@ -415,6 +416,26 @@ export class Festival {
         return true
       }
       if (action === 'category') return this.editCategory(msg)
+      // The external class website owns voting. Admins confirm its final
+      // results in the village without inventing ballots or exposing winners early.
+      if (action === 'confirmExternalVoting') {
+        if (this.voting === 'ended') return controlError
+        this.closeVoting()
+        return true
+      }
+      if (action === 'externalWinners') {
+        const { index, winners } = msg
+        if (this.voting !== 'ended' || !integer(index, this.categories.length) ||
+            !Array.isArray(winners) || winners.length > 40 || new Set(winners).size !== winners.length ||
+            this.ceremony.presented.includes(index) ||
+            (this.ceremony.category === index && ['countdown', 'winner'].includes(this.ceremony.phase))) return controlError
+        const registered = new Set(this.db.prepare('SELECT id FROM people').all().map(r => Number(r.id)))
+        const candidates = this.categories[index].candidates
+        if (!winners.every(id => typeof id === 'number' && Number.isSafeInteger(id) && registered.has(id) &&
+            (!candidates.length || candidates.includes(id)))) return controlError
+        this.snapshot[index] = [...winners].sort((a,b) => a-b)
+        return true
+      }
       if (action === 'voting' && (msg.value === 'open' || msg.value === 'ended')) {
         if (this.voting === 'ended' || msg.value === this.voting || (msg.value === 'ended' && this.voting !== 'open'))
           return controlError
@@ -658,7 +679,7 @@ export class Festival {
     if (released !== this.released || revision !== d.revision) this.save()
     if (!c.pausedAt && c.ends && now >= c.ends) {
       if (c.phase === 'countdown') {
-        c.winners = this.snapshot[c.category]
+        c.winners = this.snapshot[c.category] ?? []
         c.presented.push(c.category)
         c.phase = 'winner'
         c.changedAt = now

@@ -34,12 +34,15 @@ const firebaseConfig = {
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig)
 export const db = getFirestore(app)
 
-export function useClassSubmissions() {
+export function useClassSubmissions(enabled = true) {
   const [submissions, setSubmissions] = useState<ClassSubmission[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!enabled) return
+    setLoading(true)
+    setError(null)
     const unsubscribe = onSnapshot(
       collection(db, 'class2026_submissions'),
       (snapshot) => {
@@ -73,7 +76,7 @@ export function useClassSubmissions() {
     )
 
     return unsubscribe
-  }, [])
+  }, [enabled])
 
   return { submissions, loading, error }
 }

@@ -106,6 +106,6 @@ export type FestivalView = {
   arcade: { id: number; wins: number }[]
   chat: { id: number; text: string; ch: ChatChannel; at: number }[]
   moderation?: { wall: (WallEntry & { reports: number })[]; letters: { id: number; author: number; text: string }[];
-    reports: { target: number; count: number }[]; questions: AdminQuestion[]; errors: number }
+    reports: { target: number; count: number }[]; questions: AdminQuestion[]; errors: number; awardWinners?: number[][] }
 }
 export type FestivalEffect = { kind: 'throw'; x: number; y: number; z: number; toX: number; toY: number; toZ: number }

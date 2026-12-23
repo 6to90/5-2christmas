@@ -63,7 +63,7 @@ test('HTTP transport preserves existing authentication and serves 26 clients in 
 })
 
 test('actual HTTP client receives world snapshots and sends movement through server', { timeout: 45000 }, async t => {
-  const { origin, stop } = await launch(3198)
+  const { origin, stop } = await launch(3201)
   t.after(stop)
   const { cookie, id } = await enter(origin, 1)
   const ticket = (await (await fetch(origin + '/session', { headers: { Cookie: cookie } })).json()).ticket

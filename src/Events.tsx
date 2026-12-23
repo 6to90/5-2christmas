@@ -37,7 +37,7 @@ export function Events({
     Record<number, { message: string; icon: number; color: number }>
   >({})
 
-  const { submissions, loading, error } = useClassSubmissions()
+  const { submissions, loading, error } = useClassSubmissions(step === 1)
   const externalAwards = countVotes(submissions)
 
   const author = (personId: number) =>
@@ -206,7 +206,7 @@ export function Events({
 
           {loading && <p>결과를 불러오는 중입니다...</p>}
 
-          {error && <p>결과를 불러오지 못했습니다: {error}</p>}
+          {error && <p role="status">외부 어워즈 결과를 불러오지 못했어요. 다른 이벤트와 편지 기능은 정상적으로 사용할 수 있어요.</p>}
 
           {!loading && !error && (
             <>

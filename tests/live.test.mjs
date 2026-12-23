@@ -112,13 +112,12 @@ test('single room integration', { timeout: 60000 }, async (t) => {
     assert.equal(first.poses.find((p) => p.id === 1).z, self().z)
     if (n === 2) assert.ok(self().z < z)
     for (const c of peers) {
-      c.send({ type: 'vote', index: 0, candidate: 1 })
       c.send({ type: 'letter', index: 2, message: '안녕' })
       c.send({ type: 'memory', title: '행사', story: '좋았다' })
     }
     await until(() =>
       peers.every(
-        (c) => c.records?.voted.includes(0) && c.records.letters.length === n && c.records.memories.length === n,
+        (c) => c.records && !c.records.voted.length && c.records.letters.length === n && c.records.memories.length === n,
       ),
     )
     const errors = first.errors
@@ -132,7 +131,7 @@ test('single room integration', { timeout: 60000 }, async (t) => {
     last.ws.close()
     await until(() => first.poses.length === n - 1)
     peers[n - 1] = await connect(last.cookie)
-    await until(() => first.poses.length === n && peers[n - 1].records?.voted.includes(0))
+    await until(() => first.poses.length === n && !!peers[n - 1].records)
     await delay(1850)
   }
   const p = peers[0]
@@ -148,6 +147,13 @@ test('single room integration', { timeout: 60000 }, async (t) => {
   await until(() => replacement.poses.length === 40)
   replacement.send({ type: 'admin', action: 'voting', value: 'ended' })
   await until(() => peers[1].festival?.voting === 'ended')
+  const priorErrors = peers[1].errors
+  peers[1].send({ type: 'admin', action: 'externalWinners', index: 0, winners: [2] })
+  await until(() => peers[1].errors > priorErrors)
+  replacement.send({ type: 'admin', action: 'externalWinners', index: 0, winners: [1] })
+  await until(() => replacement.festival?.moderation?.awardWinners?.[0]?.includes(1))
+  assert.equal(peers[1].festival.moderation, undefined)
+  assert.deepEqual(peers[1].records.ranks, [])
   replacement.send({ type: 'admin', action: 'ceremony', value: 'intro', index: 0 })
   await until(() => peers[1].festival?.ceremony.phase === 'intro')
   replacement.send({ type: 'admin', action: 'ceremony', value: 'nominees' })

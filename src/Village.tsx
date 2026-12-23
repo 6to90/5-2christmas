@@ -548,7 +548,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
           <OperationsPanel staff={staff} people={data.people} online={online} self={me.id} send={send} watch={watch} now={festival.now} />}
         {festival && data && ['활동', '메시지 월', '친구', '시상식', '관리'].includes(panel) &&
           <FestivalPanel view={festival} tab={panel} data={data} id={me.id} online={online} send={send}
-            go={show} travel={travel} throwSnow={() => { throwSnow(); show('') }} />}
+            go={show} travel={travel} canSetWinners={staff?.role === 'SUPER_ADMIN'} throwSnow={() => { throwSnow(); show('') }} />}
         {panel === '지도' && (
           <>
             <h2>어디로 떠날까요?</h2>
