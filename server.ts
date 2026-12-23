@@ -5,7 +5,7 @@ import { Festival, validText as valid } from './src/festival-server.ts'
 import next from 'next'
 import { createServer, type IncomingMessage } from 'node:http'
 import { randomBytes, createHash } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { SEATS, nearSeat, standSpots } from './src/park.ts'
 import { Voice, cleanSignal } from './src/voice.ts'
@@ -107,6 +107,19 @@ const server = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
   if (req.url === '/live/poll') return handleHttpPoll(req, res)
+  if (req.url?.startsWith('/game-archive/')) {
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+    if (req.method !== 'GET') { res.statusCode = 405; return res.end('Method not allowed') }
+    const current = session(req)
+    if (!current || ops.active(current.id, 'ban')) { res.statusCode = 403; return res.end('Sign in required') }
+    const game = req.url.slice('/game-archive/'.length)
+    if (!['combo', 'drone', 'smash'].includes(game)) { res.statusCode = 404; return res.end('Game not found') }
+    try {
+      return res.end(readFileSync(new URL('./archive-games/' + game + '.txt', import.meta.url), 'utf8'))
+    } catch { res.statusCode = 503; return res.end('Game unavailable') }
+  }
   if (req.url !== '/session') return handle(req, res)
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Content-Type', 'application/json')

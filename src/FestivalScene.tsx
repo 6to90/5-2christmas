@@ -3,7 +3,7 @@
 import { useFrame } from '@react-three/fiber'
 import { memo, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { arena, danceFloor, raceGates, treasures, wallSpot } from './festival'
+import { danceFloor, raceGates, treasures, wallSpot } from './festival'
 import { input } from './input'
 import { Inst, label, type P, type V3 } from './Landmarks'
 import { parking, vehicleKinds } from './vehicles'
@@ -104,19 +104,21 @@ for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
   piece(props, stage.x + side * 5.8, stage.z - 5 - i * 1.8, 0.38, [4.1, 0.24, 0.65], '#5c495b')
   piece(lit, stage.x + side * 8.6, stage.z + 2.36, 4.4, [2.2, 4.4, 0.17], '#3b618e')
 }
-for (const [x, z] of raceGates) {
-  piece(lit, x, z, 0.09, [2.55, 0.12, 2.55], '#8ccfe1')
-}
 for (const p of parking) {
   piece(trim, p.x, p.z, 0.035, [3.35, 0.08, 4.7], '#40485e')
   piece(lit, p.x + 1.55, p.z, 0.085, [0.08, 0.08, 4.7], '#c6daf0')
 }
-for (let i = 0; i < 32; i++) {
-  const a = i * Math.PI / 16
-  piece(trim, arena.x + Math.sin(a) * arena.r, arena.z + Math.cos(a) * arena.r, 0.16, [0.85, 0.34, 0.85], i % 2 ? '#9b454e' : '#4769ab')
+// Repurpose the former snowball spectator area as a compact archive pavilion.
+piece(trim, viewingArea.x, viewingArea.z + 3.2, .04, [9.4,.10,6.6], '#32435f')
+for (const side of [-1,1]) {
+  piece(props, viewingArea.x + side*4.55, viewingArea.z + 3.2, 2.1, [.48,4.2,6.4], '#304660')
+  piece(lit, viewingArea.x + side*4.3, viewingArea.z + .15, 2.3, [.24,3.8,.28], '#f1ce87')
 }
-for (const x of [viewingArea.x - 3, viewingArea.x + 3])
-  piece(props, x, viewingArea.z, 0.43, [3.2, 0.23, 0.72], '#725a58')
+piece(props, viewingArea.x, viewingArea.z + 6.2, 2.1, [9.1,4.2,.48], '#304660')
+piece(trim, viewingArea.x, viewingArea.z + 3.2, 4.4, [10.2,.45,7.1], '#d8dbe4')
+piece(lit, viewingArea.x, viewingArea.z + 3.1, 4.13, [8.7,.10,5.8], '#ffe3a2')
+for (const [i,color] of ['#6dbdf3','#82d5bc','#d5a0f2'].entries())
+  piece(lit, viewingArea.x+(i-1)*2.5, viewingArea.z+5.92, 2.0,[1.9,1.6,.10],color)
 piece(props, wallSpot.x, wallSpot.z + 0.9, 1.3, [4.7, 2.6, 0.34], '#68485c')
 piece(trim, school.x + 13, school.z - 1, 0.025, [9, 0.08, 12], '#5d7180')
 for (const side of [-1, 1]) {
@@ -133,7 +135,7 @@ const batch = new THREE.Object3D()
 const colors = ['#ef737b', '#8be4d1', '#ffc858', '#96acff'].map(c => new THREE.Color(c))
 const boardSpecs = [
   { x: garage.x - 0.5, z: garage.z + 1, text: '차량 대여소', sub: 'CAR · MOTO · BIKE', w: 3.9, h: 1.45 },
-  { x: arena.x, z: arena.z - 11.8, text: '눈싸움 경기장', sub: 'SNOWBALL ARENA', w: 4.4, h: 1.45 },
+  { x: viewingArea.x, z: viewingArea.z + .15, text: '은하수반 게임 아카이브', sub: 'GALAXY GAME ARCHIVE · E', w: 6.7, h: 1.75 },
   { x: danceFloor.x, z: danceFloor.z - 5.8, text: '댄스 플로어', sub: 'GALAXY PARTY', w: 3.85, h: 1.45 },
   { x: wallSpot.x, z: wallSpot.z + 0.69, text: '메시지 월', sub: 'GALAXY CLASS', w: 4.4, h: 1.54 },
   { x: stage.x, z: stage.z + 3.1, text: 'ROCKEFELLER PLAZA', sub: 'GRAND CHRISTMAS AWARDS', w: 12, h: 2 },
@@ -248,7 +250,7 @@ export const FestivalScene = memo(function FestivalScene({ people }: { people: R
     <Inst items={trim} distance={125}><boxGeometry /><meshStandardMaterial roughness={0.81} /></Inst>
     <Inst items={lit} distance={130}><boxGeometry /><meshBasicMaterial toneMapped={false} /></Inst>
     {boardSpecs.map(b => <mesh key={b.text} geometry={signGeo} scale={[b.w, b.h, 1]}
-      position={[b.x, height(b.x, b.z) + (b.x === stage.x ? 7.15 : 1.72), b.z]}>
+      position={[b.x, height(b.x, b.z) + (b.x === stage.x ? 7.15 : b.x === viewingArea.x ? 3.2 : 1.72), b.z]}>
       <meshBasicMaterial map={label({ ...b, color: '#b98a54' })} side={THREE.DoubleSide} />
     </mesh>)}
     {cityBuildings.filter(b => b.label).map(b => <mesh key={b.label} geometry={signGeo}

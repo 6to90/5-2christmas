@@ -57,7 +57,9 @@ export function FestivalPanel({ view, tab, data, id, online, send, go, travel, t
         <>
           <Schedule view={view} travel={travel} />
           <h2>페스티벌 활동</h2>
-          <p>미니게임은 제공되지 않습니다.</p>
+          <p>은하수반 친구들의 게임을 아카이브에서 즐길 수 있어요.</p>
+          <button onClick={() => go('게임 아카이브')}>게임 아카이브 열기</button>
+          <button onClick={() => travel(18)}>아카이브 건물로 이동</button>
           <button onClick={() => travel(13)}>페스티벌 입구로 이동</button>
           <button onClick={() => travel(14)}>차량 대여소로 이동</button>
         </>

@@ -1,6 +1,7 @@
 'use client'
 import { decodeFrame } from './frames'
 import { HttpLiveClient } from './http-live-client'
+import { GameArchive } from './GameArchive'
 import dynamic from 'next/dynamic'
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { rideLabel } from './train'
@@ -354,7 +355,8 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
     else if (area === 7 || area === 9) show('이벤트', area === 7 ? 1 : 0)
     else if (area === 5) send({ type: 'ride', action: 'board' })
     else if (area === 1) send({ type: 'bell' })
-    else if (area === 13 || area === 15 || area === 18) show('활동')
+    else if (area === 18) show('게임 아카이브')
+    else if (area === 13 || area === 15) show('활동')
     else if (area === 20) {
       const p = input.poses.get(me.id)!
       const s = secrets.findIndex((q, i) => !foundSecrets.current.has(i) && Math.hypot(p.x - q.x, p.z - q.z) < 3)
@@ -515,7 +517,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
         </>
       )}
       {(status || (!panel && notice)) && <aside role="status">{status || notice}</aside>}
-      <dialog ref={modal} onCancel={() => show('')} aria-label={panel}>
+      <dialog ref={modal} onCancel={() => show('')} aria-label={panel} className={panel === '게임 아카이브' ? 'archive-dialog' : undefined}>
         <div className="bar">
           <strong>✦ {panel}</strong>
           <button aria-label="닫기" onClick={() => show('')}>
@@ -523,6 +525,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
           </button>
         </div>
         {(notice || status) && <div role="status">{status || notice}</div>}
+        {panel === '게임 아카이브' && <GameArchive onExit={() => show('')} />}
         {panel === '이벤트' && data && (
           <Events
             step={step}

@@ -658,7 +658,7 @@ export const places = [
   { name: '은하수반 학교', ...school, action: '교실 모임' },
   { name: '록펠러 플라자', ...rockefeller, action: '시상식' },
   { name: '타임스 스퀘어', ...timesSquare, action: '기념 촬영' },
-  { name: '눈싸움 관람석', ...viewingArea, action: '경기 관전' },
+  { name: '은하수반 게임 아카이브', ...viewingArea, action: '게임 아카이브 열기' },
   { name: '5번가 · Fifth Avenue', x: 15, z: 52, action: '기념 촬영' },
   { name: '센트럴 파크', x: park.x + 6, z: park.z - 12, action: '숨은 선물 찾기' },
   { name: '크리스마스 카페', x: cafe.x + cafe.hw + 4, z: cafe.z, action: '기념 촬영' },
@@ -811,6 +811,8 @@ for (const b of cityBuildings) {
   }
 }
 box(stage.x, stage.z + 3, 10, 0.3, 0, 8)
+for (const side of [-1, 1]) box(viewingArea.x + side * 4.55, viewingArea.z + 3.2, .24, 3.2, 0, 4.2)
+box(viewingArea.x, viewingArea.z + 6.2, 4.55, .24, 0, 4.2)
 add('tree-star', { x: 87, z: 134, s: TREE_S })
 circ(87, 134, 5.4, 23)
 
