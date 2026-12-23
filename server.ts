@@ -4,8 +4,8 @@ import { Fleet } from './src/vehicles.ts'
 import { Festival, validText as valid } from './src/festival-server.ts'
 import next from 'next'
 import { createServer, type IncomingMessage } from 'node:http'
-import { randomBytes, createHash } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { SEATS, nearSeat, standSpots } from './src/park.ts'
 import { Voice, cleanSignal } from './src/voice.ts'
@@ -13,7 +13,8 @@ import { Operations, type Role } from './src/operations.ts'
 import { rideCommand, stepRider, type Rider } from './src/train.ts'
 import { letterCommand, letterRecords } from './src/letters.ts'
 import { DatabaseSync, backup } from 'node:sqlite'
-import { WebSocketServer, type WebSocket } from 'ws'
+import { WebSocketServer, type WebSocket, type RawData } from 'ws'
+import { HttpLiveSocket } from './src/http-live-server.ts'
 import {
   arrival,
   counterAt,
@@ -53,6 +54,8 @@ const dbPath = process.env.GAME_DB || (dev ? '.private/dev.sqlite' : '')
 if (!dbPath)
   throw Error('Check GAME_DB')
 const adminCode = process.env.GAME_ADMIN_CODE
+const classCode = process.env.GAME_CLASS_CODE?.trim() || ''
+const sameCode = (a: string, b: string) => timingSafeEqual(Buffer.from(hash(a), 'hex'), Buffer.from(hash(b), 'hex'))
 const adminInvite = adminCode ? hash(adminCode) : null
 if (dev && dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true })
 const db = new DatabaseSync(dbPath)
@@ -105,6 +108,20 @@ const server = createServer(async (req, res) => {
   res.setHeader('X-Frame-Options', 'DENY')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
+  if (req.url === '/live/poll') return handleHttpPoll(req, res)
+  if (req.url?.startsWith('/game-archive/')) {
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+    if (req.method !== 'GET') { res.statusCode = 405; return res.end('Method not allowed') }
+    const current = session(req)
+    if (!current || ops.active(current.id, 'ban')) { res.statusCode = 403; return res.end('Sign in required') }
+    const game = req.url.slice('/game-archive/'.length)
+    if (!['combo', 'drone', 'smash'].includes(game)) { res.statusCode = 404; return res.end('Game not found') }
+    try {
+      return res.end(readFileSync(new URL('./archive-games/' + game + '.txt', import.meta.url), 'utf8'))
+    } catch { res.statusCode = 503; return res.end('Game unavailable') }
+  }
   if (req.url !== '/session') return handle(req, res)
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Content-Type', 'application/json')
@@ -117,12 +134,15 @@ const server = createServer(async (req, res) => {
       const s = session(req)
       if (s && ops.active(s.id, 'ban')) return reply(403, '접속이 제한되었습니다. 운영자에게 문의해 주세요.')
       if (s && limited(req, 'ticket', 120)) return reply(429, '잠시 후 다시 연결해 주세요.')
-      return reply(200, s ? { id: s.id, name: s.name, ticket: issueSocketTicket(s) } : null)
+      return reply(200, s ? { id: s.id, name: s.name, ticket: issueSocketTicket(s) } : classCode ? { requiresClassCode: true } : null)
     }
-    if (req.method !== 'POST' || !matchesOrigin(req) || req.headers['content-type'] !== 'application/json')
+    if (!['POST', 'DELETE'].includes(req.method || '') || !matchesOrigin(req) ||
+        req.headers['content-type'] !== 'application/json')
       return reply(403, '입장 요청을 확인해 주세요.')
-    if (limited(req, 'login', 90)) return reply(429, '잠시 후 시도해 주세요.')
-    if (session(req)) return reply(409, '이미 입장했습니다. 새로고침해 주세요.')
+    if (req.method === 'POST') {
+      if (limited(req, 'login', 90)) return reply(429, '잠시 후 시도해 주세요.')
+      if (session(req)) return reply(409, '이미 입장했습니다. 새로고침해 주세요.')
+    }
     const chunks: Buffer[] = []
     let bytes = 0
     for await (const chunk of req) {
@@ -130,23 +150,63 @@ const server = createServer(async (req, res) => {
       chunks.push(chunk)
     }
     const body = JSON.parse(Buffer.concat(chunks).toString())
+    if (req.method === 'DELETE') {
+      const s = session(req)
+      if (!s) return reply(401, '로그인 상태가 끝났어요. 복구 코드를 보관하고 새로고침해 주세요.')
+      const recoveryCode = typeof body?.recoveryCode === 'string' ? body.recoveryCode.trim().toLowerCase() : ''
+      if (!/^[a-f0-9]{32}$/.test(recoveryCode)) return reply(400, '복구 코드를 확인해 주세요.')
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        db.prepare('INSERT INTO account_recovery(id,code_hash) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET code_hash=excluded.code_hash')
+          .run(s.id, hash('recovery:' + recoveryCode))
+        db.prepare('UPDATE people SET session=NULL,expires=0 WHERE id=?').run(s.id)
+        db.exec('COMMIT')
+      } catch (error) { db.exec('ROLLBACK'); throw error }
+      for (const [ticket, pending] of socketTickets) if (pending.session.id === s.id) socketTickets.delete(ticket)
+      const client = online.get(s.id)
+      if (client) { client.expires = 0; client.ws.close(4006) }
+      res.setHeader('Set-Cookie', cookie + '=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' + (secure ? '; Secure' : ''))
+      return reply(200, { loggedOut: true })
+    }
+    // Recheck after reading the body; an overlapping request may have changed the session.
+    if (session(req)) return reply(409, '이미 입장했습니다. 새로고침해 주세요.')
     const name = typeof body?.name === 'string' ? body.name.normalize('NFKC').trim().replace(/ +/g, ' ') : ''
     if (!valid(name, 20) || !/^[\p{L}\p{N}_ -]+$/u.test(name))
       return reply(400, '닉네임은 글자, 숫자, 공백, _ 또는 -로 20자까지 입력해 주세요.')
     const suppliedCode = typeof body.code === 'string' ? body.code.trim() : ''
-    const invite = adminCode && suppliedCode === adminCode ? adminInvite! : hash(token())
-    if (body.staff && (!adminCode || suppliedCode !== adminCode)) return reply(403, '운영자 인증을 확인해 주세요.')
+    const isAdmin = !!adminCode && sameCode(suppliedCode, adminCode)
+    const invite = isAdmin ? adminInvite! : hash(token())
+    const restoring = body.recoveryCode !== undefined
+    const recoveryCode = typeof body.recoveryCode === 'string' ? body.recoveryCode.trim().toLowerCase() : ''
+    const recovered = restoring && !body.staff && /^[a-f0-9]{32}$/.test(recoveryCode)
+      ? db.prepare('SELECT p.id,p.name FROM account_recovery r JOIN people p ON p.id=r.id WHERE r.code_hash=? AND p.name=? COLLATE NOCASE AND p.session IS NULL')
+        .get(hash('recovery:' + recoveryCode), name)
+      : undefined
+    if (restoring && !recovered) return reply(403, '닉네임 또는 복구 코드가 올바르지 않아요.')
+    if (recovered && ops.active(Number(recovered.id), 'ban')) return reply(403, '접속이 제한되었습니다. 운영자에게 문의해 주세요.')
+    if (body.staff && !isAdmin) return reply(403, '운영자 인증을 확인해 주세요.')
+    if (classCode && !recovered && !(body.staff && isAdmin) &&
+        (typeof body.classCode !== 'string' || !sameCode(body.classCode.trim(), classCode)))
+      return reply(403, '우리 반 입장 코드를 확인해 주세요.')
     const secret = token(),
       expires = Date.now() + 7 * 86400000
-    // The admin code is the credential: it finds the admin account whatever nickname was typed (no more mismatch lock-out).
-    const account = body.staff && invite === adminInvite && db.prepare('SELECT id FROM people WHERE invite=?').get(invite)
-    const result = account
-      ? { ...db.prepare('UPDATE people SET session=?,expires=? WHERE id=?').run(hash(secret), expires, account.id), lastInsertRowid: account.id }
-      : db.prepare('INSERT OR IGNORE INTO people(name,invite,session,expires) VALUES(?,?,?,?)')
-          .run(name, invite, hash(secret), expires)
+    // Admin re-entry and single-use recovery both preserve the original account ID.
+    const account = recovered || (body.staff && invite === adminInvite
+      ? db.prepare('SELECT id,name FROM people WHERE invite=?').get(invite) : undefined)
+    let result
     if (account) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        result = { ...db.prepare('UPDATE people SET session=?,expires=? WHERE id=?').run(hash(secret), expires, account.id), lastInsertRowid: account.id }
+        db.prepare('DELETE FROM account_recovery WHERE id=?').run(account.id)
+        db.exec('COMMIT')
+      } catch (error) { db.exec('ROLLBACK'); throw error }
       for (const [ticket, pending] of socketTickets) if (pending.session.id === account.id) socketTickets.delete(ticket)
-      online.get(Number(account.id))?.ws.close(4001)
+      const previous = online.get(Number(account.id))
+      if (previous) { previous.expires = 0; previous.ws.close(4001) }
+    } else {
+      result = db.prepare('INSERT OR IGNORE INTO people(name,invite,session,expires) VALUES(?,?,?,?)')
+        .run(name, invite, hash(secret), expires)
     }
     if (!result.changes) {
       if (db.prepare('SELECT 1 FROM people WHERE name=? COLLATE NOCASE').get(name)) return reply(409, '이미 사용 중인 이름이에요. 다른 이름으로 입장해 주세요.')
@@ -162,7 +222,7 @@ const server = createServer(async (req, res) => {
         Math.ceil((expires - Date.now()) / 1000) +
         (secure ? '; Secure' : ''),
     )
-    reply(201, { id: result.lastInsertRowid, name })
+    reply(201, { id: result.lastInsertRowid, name: account ? String(account.name) : name })
     recordsPending = true
   } catch (e) {
     if (!res.headersSent) reply(e instanceof SyntaxError ? 400 : 503, '입장 요청을 처리하지 못했습니다.')
@@ -170,7 +230,7 @@ const server = createServer(async (req, res) => {
 })
 
 type Client = {
-  ws: WebSocket
+  ws: WebSocket | HttpLiveSocket
   pose: Pose
   expires: number
   last: number
@@ -250,6 +310,8 @@ function control(c: Client, m: Record<string, unknown>, now: number) {
     return true
   }
   if (!admin) return '관리자만 실행할 수 있어요.'
+  if (type === 'admin' && ['confirmExternalVoting','externalWinners'].includes(String(action)) && c.role !== 'SUPER_ADMIN')
+    return '외부 시상 결과는 총관리자만 확정할 수 있습니다.'
   if (type === 'manage') {
     if (typeof target !== 'number' || !Number.isSafeInteger(target)) return '대상을 선택하세요.'
     const person = db.prepare('SELECT invite FROM people WHERE id=?').get(target)
@@ -476,19 +538,18 @@ function receive(c: Client, m: Record<string, unknown>) {
     changes = db
       .prepare('INSERT OR IGNORE INTO memories VALUES(?,?,?)')
       .run(p.id, m.title.trim().normalize(), m.story.trim()).changes
-  } else if (
-    type === 'vote' &&
-    festival.voting === 'open' &&
-    typeof index === 'number' &&
-    Number.isInteger(index) &&
-    typeof m.candidate === 'number' &&
-    Number.isInteger(m.candidate)
-  ) {
-    changes = festival.vote(p.id, index, m.candidate)
   } else return fail()
   if (!changes) return fail('이미 제출했거나 유효하지 않은 후보입니다.')
   recordsPending = true
   ws.send(JSON.stringify({ ok: type }))
+}
+// Bounded diagnostics: log only reason codes, not names, IPs, cookies or tickets.
+const wsDiagnosticAt = new Map<string, number>()
+function wsDiagnostic(reason: string) {
+  const now = Date.now()
+  if (now - (wsDiagnosticAt.get(reason) || 0) < 5000) return
+  wsDiagnosticAt.set(reason, now)
+  console.info('[live]', reason)
 }
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url || '/', origin)
@@ -496,93 +557,158 @@ server.on('upgrade', (req, socket, head) => {
     if (dev && req.url?.startsWith('/_next/')) return upgrade(req, socket, head)
     return socket.destroy()
   }
-  const reject = () => socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
-  if (!matchesOrigin(req) || limited(req, 'ws', 240)) return reject()
+  const reject = (reason: string) => {
+    wsDiagnostic('reject:' + reason)
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+  }
+  if (!matchesOrigin(req)) return reject('origin')
+  if (limited(req, 'ws', 240)) return reject('rate-limit')
   try {
     const ticket = url.searchParams.get('ticket')
     const pending = ticket ? socketTickets.get(ticket) : undefined
     if (ticket) socketTickets.delete(ticket)
     const s = pending && pending.expires > Date.now() ? pending.session : ticket ? undefined : session(req)
-    if (!s || s.expires <= Date.now() || ops.active(s.id, 'ban')) return reject()
-    sockets.handleUpgrade(req, socket, head, (ws) => {
-      const { id, expires, role } = s
-      const old = online.get(id)
-      old?.ws.close(4001, 'duplicate')
-      if (old) festival.away(id)
-      const hadVehicle = !!fleet.mounted(id)
-      fleet.release(id)
-      const pose: Pose = {
-        ...((old?.ride || hadVehicle ? undefined : old?.pose || saved.get(id)) || { id, ...spawns[id - 1], y: 0, state: 'idle' }),
-      }
-      const c: Client = {
-        ws,
-        pose,
-        expires,
-        last: 0,
-        dx: 0,
-        dz: 0,
-        vy: 0,
-        jump: false,
-        gesture: 'idle',
-        end: 0,
-        ride: null,
-        travel: 0,
-        alive: true,
-        brake: false,
-        role,
-        watching: role === 'SPECTATOR',
-        latency: null,
-        pingAt: 0,
-        vehicles: '',
-        sit: null,
-        fly: false,
-        fvy: 0,
-        mult: 1,
-        sx: 0,
-        sz: 0,
-        inp: { x: 0, z: 0, run: false, jump: false, slide: false },
-        aim: { yaw: 0, pitch: 0 },
-      }
-      online.set(id, c)
-      saved.delete(id)
-      ws.on('error', () => ws.terminate())
-      ws.on('close', () => {
-        if (online.get(id) !== c) return
-        if (!c.ride && !fleet.mounted(id)) saved.set(id, pose)
-        else saved.delete(id)
-        fleet.release(id)
-        festival.away(id)
-        voice.leave(id, Date.now())
-        online.delete(id)
-      })
-      ws.on('pong', () => {
-        if (c.pingAt) c.latency = Math.round(performance.now() - c.pingAt)
-        c.alive = true
-      })
-      let start = Date.now(),
-        count = 0
-      ws.on('message', (data, binary) => {
-        if (Date.now() - start >= 1000) {
-          start = Date.now()
-          count = 0
-        }
-        if (online.get(id) !== c || Date.now() >= expires || binary || ++count > 40) return ws.close(1008)
-        try {
-          receive(c, JSON.parse(data.toString()))
-        } catch (e) {
-          if (e instanceof SyntaxError) ws.close(1007)
-          else {
-            festival.errors++
-            ws.send(JSON.stringify({ error: '저장 상태를 다시 확인해 주세요.' }))
-          }
-        }
-      })
-      recordsPending = true
-    })
+    if (!s) return reject(ticket ? (pending ? 'ticket-expired' : 'ticket-not-found') : 'no-session')
+    if (s.expires <= Date.now()) return reject('session-expired')
+    if (ops.active(s.id, 'ban')) return reject('banned')
+    sockets.handleUpgrade(req, socket, head, (ws) => registerLive(ws, s))
   } catch {
+    wsDiagnostic('upgrade-error')
     socket.destroy()
   }
 })
+
+function registerLive(ws: WebSocket | HttpLiveSocket, s: Session) {
+  const { id, expires, role } = s
+  const old = online.get(id)
+  old?.ws.close(4001, 'duplicate')
+  if (old) festival.away(id)
+  const hadVehicle = !!fleet.mounted(id)
+  fleet.release(id)
+  const pose: Pose = {
+    ...((old?.ride || hadVehicle ? undefined : old?.pose || saved.get(id)) || { id, ...spawns[id - 1], y: 0, state: 'idle' }),
+  }
+  const c: Client = {
+    ws,
+    pose,
+    expires,
+    last: 0,
+    dx: 0,
+    dz: 0,
+    vy: 0,
+    jump: false,
+    gesture: 'idle',
+    end: 0,
+    ride: null,
+    travel: 0,
+    alive: true,
+    brake: false,
+    role,
+    watching: role === 'SPECTATOR',
+    latency: null,
+    pingAt: 0,
+    vehicles: '',
+    sit: null,
+    fly: false,
+    fvy: 0,
+    mult: 1,
+    sx: 0,
+    sz: 0,
+    inp: { x: 0, z: 0, run: false, jump: false, slide: false },
+    aim: { yaw: 0, pitch: 0 },
+  }
+  online.set(id, c)
+  saved.delete(id)
+  wsDiagnostic(ws instanceof HttpLiveSocket ? 'accepted-http' : 'accepted')
+  ws.on('error', () => { wsDiagnostic('socket-error'); ws.terminate() })
+  ws.on('close', (code: number) => {
+    wsDiagnostic('close:' + code)
+    if (online.get(id) !== c) return
+    if (!c.ride && !fleet.mounted(id)) saved.set(id, pose)
+    else saved.delete(id)
+    fleet.release(id)
+    festival.away(id)
+    voice.leave(id, Date.now())
+    online.delete(id)
+  })
+  ws.on('pong', () => {
+    if (c.pingAt) c.latency = Math.round(performance.now() - c.pingAt)
+    c.alive = true
+  })
+  let start = Date.now(),
+    count = 0
+  ws.on('message', (data: RawData, binary: boolean) => {
+    if (Date.now() - start >= 1000) {
+      start = Date.now()
+      count = 0
+    }
+    if (online.get(id) !== c || Date.now() >= c.expires || binary || ++count > 40) {
+      wsDiagnostic('policy-close:' + (online.get(id) !== c ? 'duplicate' : Date.now() >= c.expires ? 'expired' : binary ? 'binary' : 'message-rate'))
+      return ws.close(1008)
+    }
+    try {
+      receive(c, JSON.parse(data.toString()))
+    } catch (e) {
+      if (e instanceof SyntaxError) ws.close(1007)
+      else {
+        festival.errors++
+        ws.send(JSON.stringify({ error: '저장 상태를 다시 확인해 주세요.' }))
+      }
+    }
+  })
+  recordsPending = true
+}
+
+const pollConnections = new Map<number, HttpLiveSocket>()
+async function handleHttpPoll(req: IncomingMessage, res: import('node:http').ServerResponse) {
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('Content-Type', 'application/json')
+  const reply = (status: number, value: unknown) => {
+    res.statusCode = status
+    res.end(JSON.stringify(value))
+  }
+  try {
+    if (req.method !== 'POST' || !matchesOrigin(req) || req.headers['content-type'] !== 'application/json')
+      return reply(403, { close: 4003 })
+    const current = session(req)
+    if (!current) return reply(401, { close: 4003 })
+    if (ops.active(current.id, 'ban')) return reply(403, { close: 4005 })
+    const chunks: Buffer[] = []
+    let bytes = 0
+    for await (const chunk of req) {
+      if ((bytes += chunk.length) > 64 * 1024) return reply(413, { close: 1008 })
+      chunks.push(chunk)
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString())
+    if (!body || typeof body.id !== 'string' || !/^[a-f0-9-]{36}$/.test(body.id) ||
+        !Array.isArray(body.messages) || body.messages.length > 32 ||
+        body.messages.some((m: unknown) => typeof m !== 'string' || Buffer.byteLength(m) > 4096))
+      return reply(400, { close: 1008 })
+    if (session(req)?.id !== current.id) return reply(401, { close: 4003 })
+    let ws = pollConnections.get(current.id)
+    if (body.ticket !== undefined) {
+      if (typeof body.ticket !== 'string') return reply(403, { close: 4003 })
+      const pending = socketTickets.get(body.ticket)
+      socketTickets.delete(body.ticket)
+      if (!pending || pending.expires <= Date.now() || pending.session.id !== current.id)
+        return reply(403, { close: 1006 })
+      ws = new HttpLiveSocket(body.id)
+      registerLive(ws, current)
+      pollConnections.set(current.id, ws)
+    }
+    if (!ws) return reply(409, { close: 1006 })
+    if (ws.id !== body.id) return reply(409, { close: 4001 })
+    if (ws.closedCode !== null) return reply(200, { close: ws.closedCode })
+    if (online.get(current.id)?.ws !== ws) return reply(409, { close: 4001 })
+    const now = Date.now()
+    if (now - ws.lastPoll < 55) return reply(429, { close: 1008 })
+    ws.lastPoll = now
+    // The simulation uses the same verified input handler and records path.
+    return reply(200, ws.poll(body.messages))
+  } catch {
+    if (!res.headersSent) reply(400, { close: 1006 })
+  }
+}
 setInterval(() => {
   for (const { ws, alive } of online.values()) if (!alive) ws.terminate()
   for (const c of online.values()) {
@@ -613,7 +739,7 @@ setInterval(() => {
     }
     const p = c.pose
     if (c.watching) continue
-    const active = now - c.last < 450 && !festival.frozen(id)
+    const active = now - c.last < (c.ws instanceof HttpLiveSocket ? 750 : 450) && !festival.frozen(id)
     if (c.sit !== null) {
       if (active && (c.dx || c.dz || c.jump)) c.sit = null
       else { p.state = 'sit'; continue }

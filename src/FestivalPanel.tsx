@@ -36,9 +36,9 @@ function QuizEditor({ question, send }: { question?: AdminQuestion; send: Send }
   )
 }
 
-export function FestivalPanel({ view, tab, data, id, online, send, go, travel, throwSnow }: {
+export function FestivalPanel({ view, tab, data, id, online, send, go, travel, throwSnow, canSetWinners = false }: {
   view: FestivalView; tab: string; data: Records; id: number; online: number[]; send: Send
-  go: (tab: string) => void; travel: (index: number) => void; throwSnow: () => void
+  go: (tab: string) => void; travel: (index: number) => void; throwSnow: () => void; canSetWinners?: boolean
 }) {
   const [category, setCategory] = useState(0)
   const [editing, setEditing] = useState<number | null>(null)
@@ -57,7 +57,9 @@ export function FestivalPanel({ view, tab, data, id, online, send, go, travel, t
         <>
           <Schedule view={view} travel={travel} />
           <h2>페스티벌 활동</h2>
-          <p>미니게임은 제공되지 않습니다.</p>
+          <p>은하수반 친구들의 게임을 아카이브에서 즐길 수 있어요.</p>
+          <button onClick={() => go('게임 아카이브')}>게임 아카이브 열기</button>
+          <button onClick={() => travel(18)}>아카이브 건물로 이동</button>
           <button onClick={() => travel(13)}>페스티벌 입구로 이동</button>
           <button onClick={() => travel(14)}>차량 대여소로 이동</button>
         </>
@@ -108,11 +110,31 @@ export function FestivalPanel({ view, tab, data, id, online, send, go, travel, t
         <DirectorPanel view={view} admin={admin} people={data.people} />
         <h3>투표와 시상식</h3>
         <div className="festival-controls">
-          <button disabled={view.voting !== 'closed'} onClick={() => admin('voting', { value: 'open' })}>투표 열기</button>
-          <button disabled={view.voting !== 'open'} onClick={() => admin('voting', { value: 'ended' })}>투표 마감</button>
           <label>시상 부문<select value={category} onChange={e => setCategory(Number(e.target.value))}>
             {awards.map((a, i) => <option key={a} value={i}>{a}</option>)}
           </select></label>
+          {canSetWinners && <>
+            <p>별도 어워즈 웹에서 투표가 끝난 후 결과를 확정해 주세요. 수상자는 발표 카운트다운이 끝나기 전까지 학생 화면에 표시되지 않아요.</p>
+            {view.voting !== 'ended' ? <button onClick={() => {
+              if (confirm('외부 투표가 실제로 마감되었나요? 시상식 결과 확정 모드를 시작합니다.')) admin('confirmExternalVoting')
+            }}>외부 투표 마감 확인</button> :
+            <form key={category+':'+(view.moderation.awardWinners?.[category] || []).join(',')} onSubmit={e => {
+              e.preventDefault()
+              const winners = new FormData(e.currentTarget).getAll('winners').map(Number)
+              if (confirm('외부 투표 결과와 대조한 수상자 '+winners.length+'명을 이 부문에 확정할까요?'))
+                admin('externalWinners', { index: category, winners })
+            }}>
+              <label>수상자 선택 (공동 수상 가능)
+                <select name="winners" multiple size={Math.min(6, Math.max(2,data.people.length))}
+                  defaultValue={(view.moderation.awardWinners?.[category] || []).map(String)}
+                  disabled={c.presented.includes(category) || (c.category === category && ['countdown','winner'].includes(c.phase))}>
+                  {data.people.filter(p => !view.categories[category]?.candidates.length || view.categories[category].candidates.includes(p.id))
+                    .map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+              <button type="submit" disabled={c.presented.includes(category) || (c.category === category && ['countdown','winner'].includes(c.phase))}>수상자 확정</button>
+            </form>}
+          </>}
           <button disabled={view.voting !== 'ended' || !!c.pausedAt || (c.phase === 'winner' && !ready) || c.presented.includes(category) || !['idle', 'opening', 'winner', 'intro', 'ended'].includes(c.phase)}
             onClick={() => present('intro')}>선택 부문 소개</button>
           <button disabled={c.phase !== 'intro' || !!c.pausedAt} onClick={() => present('nominees')}>후보 표시</button>

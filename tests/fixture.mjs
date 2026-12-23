@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 export const invites = Array.from({ length: CAPACITY }, () => randomBytes(24).toString('hex'))
-export async function launch(port, db = ':memory:', ttl = 600000) {
+export async function launch(port, db = ':memory:', ttl = 600000, extraEnv = {}) {
   const origin = 'http://127.0.0.1:' + port
   const child = spawn(process.execPath, ['server.ts'], {
     env: {
@@ -16,6 +16,8 @@ export async function launch(port, db = ':memory:', ttl = 600000) {
       GAME_CODES: invites.join(','),
       GAME_ADMIN_CODE: invites[0],
       GAME_UNTIL: new Date(Date.now() + ttl).toISOString(),
+      GAME_CLASS_CODE: '',
+      ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
@@ -27,10 +29,21 @@ export async function launch(port, db = ':memory:', ttl = 600000) {
   }
   try {
     await Promise.race([
-      (async () => {
-        for await (const msg of child.stdout) if (msg.toString().includes('Village listening')) return
-        throw Error('Startup failed')
-      })(),
+      new Promise((resolve, reject) => {
+        // Keep stdout drained after startup; breaking an async iterator destroys
+        // the pipe and makes subsequent server diagnostics throw EPIPE.
+        let startup = ''
+        const onData = chunk => {
+          startup = (startup + chunk.toString()).slice(-4096)
+          if (startup.includes('Village listening')) {
+            child.stdout.off('data', onData)
+            child.stdout.resume()
+            resolve()
+          }
+        }
+        child.stdout.on('data', onData)
+        child.once('exit', () => reject(Error('Startup failed')))
+      }),
       delay(15000, null, { ref: false }).then(() => {
         throw Error('timeout')
       }),

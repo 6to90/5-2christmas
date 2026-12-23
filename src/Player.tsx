@@ -5,6 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useImperativeHandle, useRef } from 'react'
 import * as THREE from 'three'
 import { input, movement } from './input'
+import { predictedWalk } from './visual-prediction'
 import { renderRider } from './train'
 import { arena, danceFloor } from './festival'
 import { blocked, height, CAPACITY, stage, festival, trainPose } from './world'
@@ -140,10 +141,23 @@ export function Player({
       const onboard = pose.state === 'ride' || pose.state === 'aisle'
       const { x, y, z, yaw, state } = onboard ? renderRider(pose, input.train) : pose
       const snap = !s.init || Math.hypot(g.position.x - x, g.position.z - z) > 5
-      const alpha = snap || onboard ? 1 : 1 - Math.exp(-17 * dt)
-      g.position.x += (x - g.position.x) * alpha
+      const alpha = snap || onboard ? 1 : 1 - Math.exp(-(input.httpMode ? 11 : 17) * dt)
+      // Predict only normal local walking, never event/admin/vehicle/jump state.
+      // This changes rendering only; authoritative server pose remains untouched.
+      const canPredict = self && input.httpMode && !snap && !input.paused &&
+        !input.watching && !input.photo && !input.fly && !input.festival?.event &&
+        performance.now() - input.poseAt < 500 &&
+        (state === 'idle' || state === 'walk' || state === 'run')
+      const walk = canPredict ? movement(false, false) : null
+      if (walk && Math.hypot(walk.x, walk.z) > .001) {
+        const next = predictedWalk(g.position.x, g.position.z, y, x, z, walk.x, walk.z, walk.run, dt)
+        g.position.x = next[0]
+        g.position.z = next[1]
+      } else {
+        g.position.x += (x - g.position.x) * alpha
+        g.position.z += (z - g.position.z) * alpha
+      }
       g.position.y += (y - (state === 'sit' ? .38 : 0) - g.position.y) * alpha
-      g.position.z += (z - g.position.z) * alpha
       g.rotation.y += Math.atan2(Math.sin(yaw - g.rotation.y), Math.cos(yaw - g.rotation.y)) * alpha
       s.walk += dt * (state === 'run' ? 15 : state === 'skate' ? 7 : 10)
       const air = state === 'jump' || state === 'fall'

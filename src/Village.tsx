@@ -1,5 +1,7 @@
 'use client'
 import { decodeFrame } from './frames'
+import { HttpLiveClient } from './http-live-client'
+import { GameArchive } from './GameArchive'
 import dynamic from 'next/dynamic'
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { rideLabel } from './train'
@@ -54,7 +56,7 @@ function chime(notes = [659, 784, 988]) {
 }
 export default function Village({ me }: { me: { id: number; name: string } }) {
   const captureRef = useRef<(() => void) | null>(null)
-  const socket = useRef<WebSocket | null>(null)
+  const socket = useRef<WebSocket | HttpLiveClient | null>(null)
   const modal = useRef<HTMLDialogElement>(null)
   const [status, setStatus] = useState('연결 중…')
   const [staff, setStaff] = useState<StaffView>()
@@ -81,6 +83,10 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
     [lost, setLost] = useState(false)
   const [found, collect] = useState<number[]>([])
   const [zoom, setZoom] = useState(input.zoom)
+  const [recoveryCode, setRecoveryCode] = useState('')
+  const [recoverySaved, setRecoverySaved] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
+
   const show = useCallback((tab: string, n = 0, l = 0) => {
     resetInput()
     document.exitPointerLock?.()
@@ -97,6 +103,26 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
   const open = useCallback((id: number) => show('이벤트', id ? 2 : 0, id), [show])
   const fail = useCallback(() => setLost(true), [])
   const useLow = useCallback(() => setLow(true), [])
+  function prepareLogout() {
+    setRecoveryCode(Array.from(crypto.getRandomValues(new Uint8Array(16)), v => v.toString(16).padStart(2, '0')).join(''))
+    setRecoverySaved(false)
+    show('로그아웃')
+  }
+  async function logout() {
+    if (!recoverySaved || loggingOut) return
+    setLoggingOut(true)
+    try {
+      const res = await fetch('/session', { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recoveryCode }) })
+      const value = await res.json()
+      if (!res.ok || !value?.loggedOut) {
+        notify(typeof value === 'string' ? value : '로그아웃을 실패했어요. 복구 코드를 보관한 후 다시 시도해 주세요.')
+        return
+      }
+      location.replace('/')
+    } catch { notify('연결을 확인해 주세요. 복구 코드는 꼭 보관해 주세요.') }
+    finally { setLoggingOut(false) }
+  }
   function send(m: object) {
     if (socket.current?.readyState === 1) socket.current.send(JSON.stringify(m))
     else notify('연결을 복구한 후 다시 시도해 주세요.')
@@ -143,6 +169,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
       last = 0,
       ids = '',
       lastFrame = 0
+    let useHttp = false
     function connect() {
       void (async () => {
         try {
@@ -155,16 +182,19 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
           }
           if (stopped) return
           const socketOrigin = (process.env.GAME_SERVER_ORIGIN || location.origin).replace(/^http/, 'ws')
-          const ws = new WebSocket(socketOrigin + '/live?ticket=' + encodeURIComponent(current.ticket))
+          const ws = useHttp ? new HttpLiveClient(current.ticket) : new WebSocket(socketOrigin + '/live?ticket=' + encodeURIComponent(current.ticket))
+          const deadline = window.setTimeout(() => { if (ws.readyState === 0) ws.close() }, 6000)
           ws.binaryType = 'arraybuffer'
           socket.current = ws
           lastFrame = performance.now()
           ws.onopen = () => {
+            clearTimeout(deadline)
+            input.httpMode = ws instanceof HttpLiveClient
             voiceClient.attach(d => ws.send(JSON.stringify(d)), me.id)
             retry = 0
             setStatus('')
           }
-          ws.onmessage = (e) => {
+          ws.onmessage = (e: MessageEvent) => {
             const m = typeof e.data === 'string' ? JSON.parse(e.data) : decodeFrame(new Uint8Array(e.data))
             if (m.error) notify(m.error)
             if (m.ok) {
@@ -202,6 +232,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             }
             if (!m.poses) return
             lastFrame = performance.now()
+            input.poseAt = lastFrame
             retry = 0
             setStatus('')
             input.train = m.train
@@ -251,8 +282,10 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
                           : ''),
             )
           }
-          ws.onclose = (e) => {
+          ws.onclose = (e: CloseEvent) => {
+            clearTimeout(deadline)
             if (stopped) return
+            input.httpMode = false
             resetInput()
             if (e.code === 4004 || e.code === 4005 || e.code === 4010) {
               setStaff(undefined)
@@ -265,6 +298,17 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             }
             if (e.code === 4001) {
               setStatus('다른 창에서 접속했습니다.')
+              return
+            }
+            if (e.code === 4003 || e.code === 4006) { location.replace('/'); return }
+            if (e.code === 1008 || e.code === 1007) {
+              setStatus('연결이 제한되었습니다. 새로고침해 주세요.')
+              return
+            }
+            if (!useHttp && (e.code === 1006 || e.code === 1000)) {
+              useHttp = true
+              setStatus('호환 연결 중…')
+              timer = window.setTimeout(connect, 300)
               return
             }
             setStatus('연결이 끊겼어요 · 재연결 중…')
@@ -303,7 +347,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
       clearInterval(interval)
       clearTimeout(timer)
       socket.current?.close()
-      input.watching = input.photo = false
+      input.watching = input.photo = input.httpMode = false
       input.vehicles = []
       input.festival = undefined
       input.effects = []
@@ -335,7 +379,8 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
     else if (area === 7 || area === 9) show('이벤트', area === 7 ? 1 : 0)
     else if (area === 5) send({ type: 'ride', action: 'board' })
     else if (area === 1) send({ type: 'bell' })
-    else if (area === 13 || area === 15 || area === 18) show('활동')
+    else if (area === 18) show('게임 아카이브')
+    else if (area === 13 || area === 15) show('활동')
     else if (area === 20) {
       const p = input.poses.get(me.id)!
       const s = secrets.findIndex((q, i) => !foundSecrets.current.has(i) && Math.hypot(p.x - q.x, p.z - q.z) < 3)
@@ -440,7 +485,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
         </nav>
       ) : watching && data ? (
         <Spectator key={cameraVersion} people={data.people} online={online} watch={watch} exit={exitWatch}
-          manage={() => show('관리')} locked={staff.role === 'SPECTATOR'} />
+          manage={() => show('관리')} logout={prepareLogout} locked={staff.role === 'SPECTATOR'} />
       ) : (
         <>
           <header className="hud">
@@ -496,7 +541,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
         </>
       )}
       {(status || (!panel && notice)) && <aside role="status">{status || notice}</aside>}
-      <dialog ref={modal} onCancel={() => show('')} aria-label={panel}>
+      <dialog ref={modal} onCancel={() => show('')} aria-label={panel} className={panel === '게임 아카이브' ? 'archive-dialog' : undefined}>
         <div className="bar">
           <strong>✦ {panel}</strong>
           <button aria-label="닫기" onClick={() => show('')}>
@@ -504,6 +549,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
           </button>
         </div>
         {(notice || status) && <div role="status">{status || notice}</div>}
+        {panel === '게임 아카이브' && <GameArchive onExit={() => show('')} />}
         {panel === '이벤트' && data && (
           <Events
             step={step}
@@ -526,7 +572,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
           <OperationsPanel staff={staff} people={data.people} online={online} self={me.id} send={send} watch={watch} now={festival.now} />}
         {festival && data && ['활동', '메시지 월', '친구', '시상식', '관리'].includes(panel) &&
           <FestivalPanel view={festival} tab={panel} data={data} id={me.id} online={online} send={send}
-            go={show} travel={travel} throwSnow={() => { throwSnow(); show('') }} />}
+            go={show} travel={travel} canSetWinners={staff?.role === 'SUPER_ADMIN'} throwSnow={() => { throwSnow(); show('') }} />}
         {panel === '지도' && (
           <>
             <h2>어디로 떠날까요?</h2>
@@ -542,6 +588,25 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
                 </button>
               ))}
             </div>
+          </>
+        )}
+        {panel === '로그아웃' && (
+          <>
+            <h2>로그아웃할까요?</h2>
+            <p>기존 계정의 편지와 기록은 유지돼요. 다시 입장할 때 닉네임과 아래 일회용 복구 코드가 필요해요.</p>
+            <label>내 복구 코드
+              <input aria-label="복구 코드" value={recoveryCode} readOnly onFocus={e => e.target.select()} />
+            </label>
+            <button onClick={async () => {
+              try { await navigator.clipboard.writeText(recoveryCode); notify('복구 코드를 복사했어요. 안전한 곳에 저장해 주세요.') }
+              catch { notify('코드를 직접 선택해 복사해 주세요.') }
+            }}>복구 코드 복사</button>
+            <label className="choice"><input type="checkbox" checked={recoverySaved} disabled={loggingOut}
+              onChange={e => setRecoverySaved(e.target.checked)} />복구 코드를 안전한 곳에 저장했어요.</label>
+            <button className="gold" disabled={!recoverySaved || loggingOut} onClick={logout}>
+              {loggingOut ? '로그아웃 중…' : '로그아웃'}
+            </button>
+            <button disabled={loggingOut} onClick={() => show('설정')}>취소</button>
           </>
         )}
         {panel === '설정' && (
@@ -594,6 +659,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
               촬영 모드
             </button>
             <button onClick={() => travel(0)}>시작 광장으로 복귀</button>
+            <button onClick={prepareLogout}>로그아웃</button>
             <p>PC에서는 M으로 지도, V로 인사, E로 상호작용합니다. 마우스 고정은 Esc로 풀 수 있어요.</p>
             <p>터치 화면 왼쪽을 밀어 이동하고 끝까지 밀어 달리세요. 오른쪽을 드래그하면 시점이 바뀝니다.</p>
           </>

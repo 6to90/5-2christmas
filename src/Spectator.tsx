@@ -10,10 +10,10 @@ export const modes = {
   train: '열차 외부', cabin: '객차 내부', event: '행사장',
 }
 
-export function Spectator({ people, online, watch, exit, manage, locked }: {
+export function Spectator({ people, online, watch, exit, manage, logout, locked }: {
   people: Records['people']; online: number[]
   watch: (mode: ViewMode, id?: number, car?: number) => void
-  exit: () => void; manage: () => void; locked: boolean
+  exit: () => void; manage: () => void; logout: () => void; locked: boolean
 }) {
   const { mode, target, car } = input.camera
   return <nav className="spectator" aria-label="3D 관전">
@@ -33,6 +33,7 @@ export function Spectator({ people, online, watch, exit, manage, locked }: {
       {Object.entries({...games, awards:'시상식'}).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
     </select>}
     {!locked && <><button onClick={manage}>운영 F4</button><button onClick={exit}>관전 종료</button></>}
+    <button onClick={logout}>로그아웃</button>
   </nav>
 }
 
