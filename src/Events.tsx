@@ -348,7 +348,7 @@ export function Events({
           <form
             className="ornament-form"
             onSubmit={(event) => {
-              event.preventEvent
+              event.preventDefault()
               send({
                 type: 'letter',
                 action: 'seal',
