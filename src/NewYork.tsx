@@ -311,10 +311,6 @@ for (const [i, p] of festoon.entries()) {
   const prev = festoon[i - 1]
   strand([prev.x, prev.y!, prev.z], [p.x, p.y!, p.z], 0, 2)
 }
-for (const s of stallSigns.slice(kiosks - 8, kiosks)) {
-  const a = Math.atan2(s.x, s.z)
-  strand([s.x, 2.72 * s.s, s.z], [Math.sin(a) * 4.2, 12, Math.cos(a) * 4.2], 1.9, 36)
-}
 for (const [x, z, yaw, text] of streets) {
   const { box, at } = place({ x, z, y: height(x, z), yaw })
   box(0, 1.96, 0, 0.12, 4, 0.12, iron)

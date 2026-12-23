@@ -49,7 +49,7 @@ test('입장, 화면 크기, 두 접속자, 이벤트와 새로고침', async ({
           await page.screenshot({ path: info.outputPath('gate-' + width + '.png') })
         }
       if (!i) {
-        await page.getByText('운영자 로그인').click()
+        await page.getByLabel('입장 방식').selectOption('staff')
         await page.locator('[name=code]').fill(invites[0])
       }
       await page.locator('[name=name]').fill('눈꽃' + i)

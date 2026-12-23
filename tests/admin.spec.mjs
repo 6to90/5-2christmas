@@ -15,7 +15,7 @@ test('staff land on the control panel at login; ESP labels show through walls; f
         for (const p of decodeFrame(payload).poses) poses.set(p.id, p)
       }))
       await page.goto(origin)
-      if (staff) { await page.getByText('운영자 로그인').click(); await page.locator('[name=code]').fill(invites[0]) }
+      if (staff) { await page.getByLabel('입장 방식').selectOption('staff'); await page.locator('[name=code]').fill(invites[0]) }
       await page.locator('[name=name]').fill(name)
       await page.getByRole('button', { name: /마을 입장/ }).click()
       await expect(page.locator('#game canvas')).toBeVisible({ timeout: 40000 })
@@ -38,7 +38,14 @@ test('staff land on the control panel at login; ESP labels show through walls; f
     // Flight: reopen the panel, enable, close, hold Space.
     await admin.getByRole('button', { name: '설정' }).waitFor()
     await admin.getByRole('button', { name: '이벤트' }).waitFor()
-    await admin.keyboard.press('F4')
+    await student.keyboard.press('h')
+    await expect(student.getByRole('region', { name: '관리자 도구' })).toHaveCount(0)
+    await admin.keyboard.press('h')
+    await expect(admin.getByRole('region', { name: '관리자 도구' })).toBeVisible()
+    await admin.keyboard.press('h')
+    await expect(admin.getByRole('region', { name: '관리자 도구' })).not.toBeVisible()
+    await admin.keyboard.press('h')
+    await expect(admin.getByRole('region', { name: '관리자 도구' })).toBeVisible()
     await admin.getByLabel(/비행/).check()
     await admin.getByRole('button', { name: '닫기' }).click()
     const id = await admin.evaluate(() => window.__input.self)

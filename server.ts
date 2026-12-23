@@ -101,11 +101,16 @@ function issueSocketTicket(session: Session) {
 }
 const attempts = new Map<string, number>()
 setInterval(() => attempts.clear(), 60000).unref()
-function limited(req: IncomingMessage, group: string, max: number) {
-  const key = group + req.socket.remoteAddress
+function limitedKey(key: string, max: number) {
   const count = (attempts.get(key) || 0) + 1
   attempts.set(key, count)
   return count > max
+}
+function limited(req: IncomingMessage, group: string, max: number) {
+  return limitedKey(group + ':ip:' + req.socket.remoteAddress, max)
+}
+function limitedAccount(id: number, group: string, max: number) {
+  return limitedKey(group + ':account:' + id, max)
 }
 const server = createServer(async (req, res) => {
   res.setHeader('X-Frame-Options', 'DENY')
@@ -141,7 +146,8 @@ const server = createServer(async (req, res) => {
       }
       const s = session(req)
       if (s && ops.active(s.id, 'ban')) return reply(403, '접속이 제한되었습니다. 운영자에게 문의해 주세요.')
-      if (s && limited(req, 'ticket', 120)) return reply(429, '잠시 후 다시 연결해 주세요.')
+      // A school network can put the whole class behind one shared address.
+      if (s && (limitedAccount(s.id, 'ticket', 24) || limited(req, 'ticket', 960))) return reply(429, '잠시 후 다시 연결해 주세요.')
       return reply(200, s ? { id: s.id, name: s.name, ticket: issueSocketTicket(s) } : classCode ? { requiresClassCode: true } : null)
     }
     if (!['POST', 'DELETE'].includes(req.method || '') || !matchesOrigin(req) ||
@@ -303,7 +309,10 @@ function resetPlayer(c: Client) {
   c.sx = c.sz = 0
   c.last = c.vy = c.end = 0
   c.jump = false
-  Object.assign(c.pose, spawns[id - 1], { y: 0, state: 'idle' })
+  const assigned=spawns[id-1]
+  const others=participants().filter(v=>v.id!==id)
+  const target=others.every(v=>Math.hypot(v.x-assigned.x,v.z-assigned.z)>=2.8)?assigned:arrival(0,others)
+  Object.assign(c.pose, target, { y: height(target.x,target.z), yaw: Math.atan2(-target.x,-target.z), state: 'idle' })
 }
 const controlFail = '요청을 확인해 주세요.'
 function control(c: Client, m: Record<string, unknown>, now: number) {
@@ -488,13 +497,10 @@ function receive(c: Client, m: Record<string, unknown>) {
     if (c.ride) return fail('역에서 하차한 뒤 이동해 주세요.')
     if (vehicle) return fail('차량에서 내린 뒤 이동해 주세요.')
     if (!festival.canTravel(p.id) || now < c.travel) return fail('이벤트가 끝나거나 잠시 기다린 뒤 이동해 주세요.')
-    const target =
-      index === 0
-        ? spawns[p.id - 1]
-        : arrival(
-            index,
-            participants().filter((v) => v !== p),
-          )
+    const others = participants().filter(v=>v!==p)
+    const preferred = spawns[p.id - 1]
+    const target = index === 0 && others.every(v=>Math.hypot(v.x-preferred.x,v.z-preferred.z)>=2.8)
+      ? preferred : arrival(index,others)
     Object.assign(p, {
       x: target.x,
       z: target.z,
@@ -570,7 +576,7 @@ server.on('upgrade', (req, socket, head) => {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
   }
   if (!matchesOrigin(req)) return reject('origin')
-  if (limited(req, 'ws', 240)) return reject('rate-limit')
+  if (limited(req, 'ws-attempt', 600)) return reject('rate-limit')
   try {
     const ticket = url.searchParams.get('ticket')
     const pending = ticket ? socketTickets.get(ticket) : undefined
@@ -578,6 +584,7 @@ server.on('upgrade', (req, socket, head) => {
     const s = pending && pending.expires > Date.now() ? pending.session : ticket ? undefined : session(req)
     if (!s) return reject(ticket ? (pending ? 'ticket-expired' : 'ticket-not-found') : 'no-session')
     if (s.expires <= Date.now()) return reject('session-expired')
+    if (limitedAccount(s.id, 'ws', 24)) return reject('account-rate-limit')
     if (ops.active(s.id, 'ban')) return reject('banned')
     sockets.handleUpgrade(req, socket, head, (ws) => registerLive(ws, s))
   } catch {
@@ -593,8 +600,13 @@ function registerLive(ws: WebSocket | HttpLiveSocket, s: Session) {
   if (old) festival.away(id)
   const hadVehicle = !!fleet.mounted(id)
   fleet.release(id)
+  const assigned = spawns[id - 1]
+  const others = participants().filter(v=>v.id!==id)
+  const firstSpawn = others.every(v=>Math.hypot(v.x-assigned.x,v.z-assigned.z)>=2.8)
+    ? assigned : arrival(0,others)
   const pose: Pose = {
-    ...((old?.ride || hadVehicle ? undefined : old?.pose || saved.get(id)) || { id, ...spawns[id - 1], y: 0, state: 'idle' }),
+    ...((old?.ride || hadVehicle ? undefined : old?.pose || saved.get(id)) ||
+      { id, ...firstSpawn, yaw: Math.atan2(-firstSpawn.x,-firstSpawn.z), y: height(firstSpawn.x,firstSpawn.z), state: 'idle' }),
   }
   const c: Client = {
     ws,

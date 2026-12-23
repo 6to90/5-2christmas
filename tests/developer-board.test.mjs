@@ -28,5 +28,5 @@ test('developer letter is a static complete message, not a student data feed', (
   assert.equal(developerLetter.title,'은하수반에게')
   assert.ok(developerLetter.paragraphs.length>=5)
   assert.ok(developerLetter.paragraphs.some(p=>p.includes('6학년')))
-  assert.match(developerLetter.closing,/MERRY CHRISTMAS/)
+  assert.equal(developerLetter.closing,'함께한 2026년, 고마웠습니다.')
 })

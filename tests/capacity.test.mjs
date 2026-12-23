@@ -69,7 +69,7 @@ test('40 complete poses fit in 402 bytes at original precision', () => {
   assert.equal(frame.length, 402)
   assert.deepEqual(decodeFrame(Buffer.from(frame)), { train: 205.66, poses })
 })
-test('40 distinct landing places per landmark, 56 usable counters, solid shops and cabs', () => {
+test('40 distinct landing places per landmark, 48 usable counters, solid shops and cabs', () => {
   assert.equal(ORNAMENTS.length, 40)
   for (let i = 1; i < places.length; i++) {
     const positions = []
@@ -80,7 +80,7 @@ test('40 distinct landing places per landmark, 56 usable counters, solid shops a
       positions.push(slot)
     }
   }
-  assert.equal(stallSigns.length, 56)
+  assert.equal(stallSigns.length, 48)
   for (const [i, s] of stallSigns.entries()) {
     const x = s.x + Math.sin(s.yaw) * (s.s + 1.2),
       z = s.z + Math.cos(s.yaw) * (s.s + 1.2)

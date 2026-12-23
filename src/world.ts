@@ -18,7 +18,9 @@ export function boundary(x:number,z:number):[number,number] {
   if (Math.hypot(bx-x,bz-z) < radius-WORLD_R) return [bx,bz]
   return [x*WORLD_R/radius,z*WORLD_R/radius]
 }
-export const PLAZA = 30
+export const PLAZA = 38
+// Reserve the enlarged central square; these two edge buildings sit outside it.
+const plazaEdgeBuildings = [[31,-36,0],[-32,35,2]] as const
 export const TREE_S = 8.5
 export const LAKE = { x: 122, z: -62, r: 20 }
 /** Lake outline is slightly irregular so it doesn't read as a disc. */
@@ -55,7 +57,7 @@ export const rooms = [
 // Flat plaza + lake, gentle undulation in the village, rolling hills in the forest.
 export function height(x: number, z: number) {
   const r = Math.hypot(x, z)
-  const village = sstep(36, 70, r) * (0.9 * Math.sin(x * 0.045) * Math.cos(z * 0.04) + 0.5 * Math.sin(x * 0.11 + z * 0.09))
+  const village = sstep(PLAZA + 6, 70, r) * (0.9 * Math.sin(x * 0.045) * Math.cos(z * 0.04) + 0.5 * Math.sin(x * 0.11 + z * 0.09))
   const hills = sstep(105, 165, r) * (7 + 5 * Math.sin(x * 0.07) * Math.cos(z * 0.06) + 3 * Math.sin(x * 0.15 + z * 0.11))
   const lakeFlat = sstep(LAKE.r + 2, LAKE.r + 26, Math.hypot(x - LAKE.x, z - LAKE.z))
   // building pads: hall and station sit on level ground
@@ -181,11 +183,13 @@ box(developerBoard.x, developerBoard.z, developerBoard.width / 2 + .15,
 const giftKinds = ['gift-square', 'gift-tall', 'gift-round']
 for (let i = 0; i < 14; i++) {
   const p = polar(8 + rnd() * 4, (i / 14) * 360 + rnd() * 12)
-  add(pick(giftKinds), { ...p, yaw: rnd() * 6.28, s: 1.3 + rnd() * 0.9, color: '#ffffff' })
+  // Consume the original seed values so the rest of the city stays unchanged.
+  const kind = pick(giftKinds), yaw = rnd() * 6.28, scale = 1.3 + rnd() * 0.9
+  if (i % 2 === 0) add(kind, { ...p, yaw, s: scale * .86, color: '#ffffff' })
 }
 for (let i = 0; i < 6; i++) add('lantern', { ...polar(15, i * 60 + 30), s: 1.6 })
 for (let i = 0; i < 6; i++) {
-  const p = polar(19, i * 60)
+  const p = polar(28, i * 60)
   if (i % 3 === 0) continue // keep the road entrances open
   add('bench', { ...p, yaw: faceCenter(p.x, p.z), s: 1.6 })
   box(p.x, p.z, 0.615 * 1.6, 0.245 * 1.6, faceCenter(p.x, p.z), 1.5)
@@ -195,25 +199,21 @@ for (let i = 0; i < 8; i++) {
   add('streetlamp', { ...p, s: 1.7 })
   circ(p.x, p.z, 0.35, 4)
 }
-add('sleigh', { x: 17, z: -15, yaw: 2.2, s: 1.8 })
-box(17, -15, 0.485 * 1.8, 0.9 * 1.8, 2.2, 2)
-add('reindeer', { x: 12, z: -19, yaw: 2.6, s: 1.5 })
-add('reindeer', { x: 14.5, z: -22, yaw: 2.4, s: 1.5 })
-add('postbox', { x: -17, z: -14, yaw: faceCenter(-17, -14), s: 1.8 })
-circ(-17, -14, 0.5, 2)
-add('snowman', { x: -15, z: 15, yaw: faceCenter(-15, 15), s: 1.7 })
-circ(-15, 15, 1.1, 3)
-// candy canes along the plaza rim, skipping the four road mouths
-for (let deg = 0; deg < 360; deg += 7.5) {
-  const m = deg % 90
-  if (m < 14 || m > 76 || Math.abs(deg - 45) < 14 || Math.abs(deg - 225) < 14) continue
+add('sleigh', { x: 22, z: -24, yaw: 2.2, s: 1.8 })
+box(22, -24, 0.485 * 1.8, 0.9 * 1.8, 2.2, 2)
+add('reindeer', { x: 17, z: -28, yaw: 2.6, s: 1.5 })
+add('reindeer', { x: 20, z: -30, yaw: 2.4, s: 1.5 })
+add('postbox', { x: -23, z: -22, yaw: faceCenter(-23, -22), s: 1.8 })
+circ(-23, -22, 0.5, 2)
+add('snowman', { x: -21, z: 25, yaw: faceCenter(-21, 25), s: 1.7 })
+circ(-21, 25, 1.1, 3)
+// Keep the plaza perimeter open with just eight evenly spaced accents.
+for (const deg of [30,60,120,150,210,240,300,330]) {
   const p = polar(PLAZA - 0.8, deg)
-  add('candy-cane', { ...p, yaw: faceCenter(p.x, p.z), s: 2.2 })
-  circ(p.x, p.z, 0.3, 2.6)
+  add('candy-cane', { ...p, yaw: faceCenter(p.x, p.z), s: 1.8 })
+  circ(p.x, p.z, 0.3, 2.2)
 }
-// toy train parked in the plaza
-add('train', { x: -7, z: -23, yaw: 0.4, s: 3.2 })
-box(-7, -23, 0.26 * 3.2, 0.33 * 3.2, 0.4, 2)
+// The decorative toy train was removed; the actual Christmas Express is unchanged.
 // signposts where each road leaves the plaza
 for (const [r, side] of [[ROADS.market, 1], [ROADS.west, -1], [ROADS.east, 1], [ROADS.south, -1]] as const) {
   const p = beside(r, 9, side * (r.w / 2 + 1.6))
@@ -495,6 +495,7 @@ export const SIGNS: SignDef[] = []
 
 /** Where forest trees must not grow. */
 const v4Clear = (x: number, z: number) =>
+  plazaEdgeBuildings.some(([bx,bz]) => Math.hypot(x-bx,z-bz) < 11) ||
   Math.hypot(x - HALL.x, z - HALL.z) < 26 || railDist(x, z) < 9 || (Math.abs(x - STATION.x) < 30 && z > -52 && z < -30)
 
 // ---- D. winter forest (dense outside the village, sparse groves inside) ----
@@ -629,15 +630,34 @@ export function getSpawns() {
   const out: { x: number; z: number; yaw: number }[] = []
   const decor = ['lantern', 'gift-square', 'gift-tall', 'gift-round', 'reindeer'].flatMap((k) => W[k] ?? [])
   const stands = INTERACTIONS.LetterWritingInteraction
-  for (let i = -1; i < 6000 && out.length < CAPACITY; i++) {
-    const a = i * 2.399963, r = i < 0 ? 22 : (i < 3000 ? 16 : 10) + ((i * 0.6180339) % 1) * (i < 3000 ? 10 : 17)
-    const x = i < 0 ? 0 : Math.sin(a) * r, z = i < 0 ? 22 : Math.cos(a) * r
-    let ok = decor.every((d) => Math.hypot(d.x - x, d.z - z) > 1.8) && stands.every((d) => Math.hypot(d.x - x, d.z - z) > 2.6) && out.every((o) => Math.hypot(o.x - x, o.z - z) >= (i < 3000 ? 2.8 : 2))
-    for (let k = 0; ok && k < 8; k++) {
-      const [rx, rz] = resolve(x + Math.sin(k * 0.785) * 0.9, z + Math.cos(k * 0.785) * 0.9, 0)
-      ok = Math.hypot(rx - x - Math.sin(k * 0.785) * 0.9, rz - z - Math.cos(k * 0.785) * 0.9) < 1e-6
+  const clear = (x:number,z:number) => {
+    if(decor.some(d=>Math.hypot(d.x-x,d.z-z)<=1.8) || stands.some(d=>Math.hypot(d.x-x,d.z-z)<=2.6))return false
+    for(let k=0;k<8;k++){
+      const px=x+Math.sin(k*Math.PI/4)*.9,pz=z+Math.cos(k*Math.PI/4)*.9
+      const [rx,rz]=resolve(px,pz,height(px,pz))
+      if(Math.hypot(rx-px,rz-pz)>1e-6)return false
     }
-    if (ok) out.push({ x, z, yaw: faceCenter(x, z) })
+    return true
+  }
+  // The first participant keeps the familiar arrival point. The remaining
+  // positions are selected by maximum minimum distance across the usable square.
+  // This spreads even a simultaneous 26-person join over the full plaza.
+  if(clear(0,22))out.push({x:0,z:22,yaw:Math.PI})
+  const candidates:{x:number;z:number}[]=[]
+  for(let x=-33;x<=33;x+=2.5)for(let z=-33;z<=33;z+=2.5){
+    const r=Math.hypot(x,z)
+    if(r>=16&&r<=PLAZA-4&&clear(x,z))candidates.push({x,z})
+  }
+  while(out.length<CAPACITY&&candidates.length){
+    let best=0,score=-1
+    for(let i=0;i<candidates.length;i++){
+      const p=candidates[i]
+      const distance=out.length ? Math.min(...out.map(o=>Math.hypot(o.x-p.x,o.z-p.z))) : 100-Math.abs(Math.hypot(p.x,p.z)-22)
+      if(distance>score){best=i;score=distance}
+    }
+    const [p]=candidates.splice(best,1)
+    if(score<2.8)break
+    out.push({...p,yaw:faceCenter(p.x,p.z)})
   }
   return (spawns = out)
 }
@@ -672,6 +692,12 @@ export const places = [
 // Reserve nearby walkable landing points, keeping the first arrival on the landmark.
 export function arrival(index: number, occupied: Pose[]) {
   const target = places[index]
+  // Returning to the plaza uses the same widely spaced spawn grid instead of
+  // stacking the whole class on the map marker.
+  if(index===0) {
+    const slot=getSpawns().find(s=>occupied.every(p=>Math.hypot(s.x-p.x,s.z-p.z)>=2.8))
+    if(slot)return {x:slot.x,z:slot.z}
+  }
   const room = rooms[index - 8]
   for (let ring = 0; ring <= 8; ring++) {
     const count = Math.max(1, ring * 6)
@@ -715,8 +741,8 @@ for (let i = 0; i < 14; i++) {
 }
 // Fill gaps between the original roads and buildings without changing the seeded forest.
 export const blocks = [
-  [12,-44,0], [29,-52,0], [-21,-43,0], [27,-27,0], [40,-23,0], [53,-27,0],
-  [-65,-22,0], [-78,-24,0], [-44,12,2], [-57,21,2], [-31,23,2],
+  [12,-44,0], [29,-52,0], [-21,-43,0], [...plazaEdgeBuildings[0]], [40,-23,0], [53,-27,0],
+  [-65,-22,0], [-78,-24,0], [-44,12,2], [-57,21,2], [...plazaEdgeBuildings[1]],
   [-19,41,1], [-19,54,1], [-19,67,1], [-26,80,1], [23,44,3], [24,57,3],
   [18,93,3], [18,106,3], [46,19,2], [59,19,2],
 ].map(([x,z,q],i)=>{
@@ -730,12 +756,7 @@ export const cabs = [[-67,-13,1.8], [32,-17,Math.PI/2], [-10,50,-.16], [14,88,Ma
   return {x,z,y:height(x,z),yaw}
 })
 
-for (const [x,z] of [[11,16],[-11,18],[19,4],[-19,4],[20,-5],[-20,-5],[-12,-18],[7,-18]]) {
-  const yaw = Math.atan2(-x,20-z), s = 1.85
-  add('stall',{x,z,yaw,s})
-  box(x,z,1.16*s,.825*s,yaw,5.1)
-  stallSigns.push({x,z,yaw,s,color:SIGN_COLORS[stallSigns.length%5]})
-}
+// Midtown is a pedestrian gathering space. Food stalls remain in the dedicated markets.
 
 export const streets = [[-33,-10,Math.PI/2,'BROOKLYN HTS'],[9,33,Math.PI,'W 42 ST'],[-8,52,Math.PI/2,'6 AV'],[18,55,-Math.PI/2,'5 AV'],[-41,-11,Math.PI/2,'HENRY ST']] as const
 for (const [x,z] of streets) circ(x,z,.09,4)

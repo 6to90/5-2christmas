@@ -103,6 +103,23 @@ function Rink({low}:{low:boolean}){
   </mesh>
 }
 
+// Render roads only from the enlarged plaza edge; their logical routes remain
+// unchanged, so the square has one uninterrupted stone surface.
+function outsidePlaza(pts: [number,number][]): [number,number][] {
+  const start=pts.findIndex(([x,z])=>Math.hypot(x,z)>=PLAZA-.65)
+  if(start<=0)return pts
+  const [ax,az]=pts[start-1],[bx,bz]=pts[start]
+  let lo=0,hi=1
+  for(let i=0;i<14;i++){
+    const m=(lo+hi)/2
+    if(Math.hypot(ax+(bx-ax)*m,az+(bz-az)*m)<PLAZA-.65)lo=m
+    else hi=m
+  }
+  return [[ax+(bx-ax)*hi,az+(bz-az)*hi],...pts.slice(start)]
+}
+const plazaRoadMeshes = Object.entries(ROADS).map(([key,r])=>({key,r,pts:outsidePlaza(r.pts)}))
+const plazaBikeLane = outsidePlaza(bikeLane)
+
 function Ground({low}:{low:boolean}) {
   const stone=useTexture('/granite.webp')
   const paving=useMemo(()=>{
@@ -133,8 +150,13 @@ function Ground({low}:{low:boolean}) {
         <ringGeometry args={[PLAZA - 2.5, PLAZA, 96]} />
         <meshStandardMaterial color="#e8edf8" roughness={1} {...flat} />
       </mesh>
-      {Object.entries(ROADS).map(([k, r]) => <RoadMesh key={k} paving={['market','west','station','hall'].includes(k)?paving:undefined} pts={r.pts} w={r.w} />)}
-      <RoadMesh pts={bikeLane} w={1.85} raise={0.105} color="#5f8a80" />
+      {/* A narrow, muted inlay defines the gathering space without adding obstacles. */}
+      <mesh rotation-x={-Math.PI / 2} position-y={.065}>
+        <ringGeometry args={[12.05,12.24,96]} />
+        <meshStandardMaterial color="#b3a188" roughness={.82} {...flat} />
+      </mesh>
+      {plazaRoadMeshes.map(({key,r,pts}) => <RoadMesh key={key} paving={['market','west','station','hall'].includes(key)?paving:undefined} pts={pts} w={r.w} />)}
+      <RoadMesh pts={plazaBikeLane} w={1.85} raise={0.105} color="#5f8a80" />
       <mesh position={[district.x,.045,232]} rotation-x={-Math.PI/2} receiveShadow>
         <planeGeometry args={[144,114]}/>
         <meshStandardMaterial color="#d1d6ed" map={square} roughness={.62}/>

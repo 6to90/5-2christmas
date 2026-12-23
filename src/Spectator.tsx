@@ -32,7 +32,7 @@ export function Spectator({ people, online, watch, exit, manage, logout, locked 
       <option value="">현재 행사</option>
       {Object.entries({...games, awards:'시상식'}).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
     </select>}
-    {!locked && <><button onClick={manage}>운영 F4</button><button onClick={exit}>관전 종료</button></>}
+    {!locked && <><button onClick={manage}>운영 H</button><button onClick={exit}>관전 종료</button></>}
     <button onClick={logout}>로그아웃</button>
   </nav>
 }

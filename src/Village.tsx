@@ -3,6 +3,7 @@ import { decodeFrame } from './frames'
 import { HttpLiveClient } from './http-live-client'
 import { GameArchive } from './GameArchive'
 import { developerLetter, developerLetterAction, developerLetterPanel, nearDeveloperBoard } from './developer-letter'
+import { preferLowQuality, operationsShortcut } from './input-device'
 import dynamic from 'next/dynamic'
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { rideLabel } from './train'
@@ -14,7 +15,7 @@ import { AdminTools } from './AdminTools'
 import { applyCamera, defaults, loadCamera, type CameraSettings } from './camera-settings'
 import { ambience } from './sfx'
 import { nearSeat, onBryantIce, seatTaken, secrets } from './park'
-import { nearest, counterAt, offering, places, sweets, INTERACTIONS, type Pose, type Records } from './world'
+import { nearest, counterAt, offering, places, sweets, PLAZA, INTERACTIONS, type Pose, type Records } from './world'
 import { Events } from './Events'
 import { FestivalPanel, ceremonyNames } from './FestivalPanel'
 import { games, wallSpot, type FestivalView } from './festival'
@@ -77,7 +78,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
   const [panel, setPanel] = useState(''),
     [step, setStep] = useState(0),
     [letter, read] = useState(0)
-  const [low, setLow] = useState(innerWidth < 800),
+  const [low, setLow] = useState(() => preferLowQuality(innerWidth, navigator.hardwareConcurrency, (navigator as Navigator & {deviceMemory?:number}).deviceMemory)),
     [sound, setSound] = useState(false),
     [photo, setPhoto] = useState(false)
   const [notice, notify] = useState(''),
@@ -254,7 +255,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
             if (!p) return
             const { index, distance } = nearest(p.x, p.z)
             const counter = counterAt(p.x, p.z)
-            const plaza = Math.hypot(p.x, p.z) < 30
+            const plaza = Math.hypot(p.x, p.z) < PLAZA
             const desk = INTERACTIONS.LetterWritingInteraction.some((d) => Math.hypot(d.x - p.x, d.z - p.z) <= d.r)
             setArea(plaza ? 0 : index)
             const here = index === 21 && distance < 12 ? 'cafe' : index === 20 && distance < 24 ? 'park' : 'outdoor'
@@ -414,6 +415,12 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && !!e.target.closest('input,textarea,select,[contenteditable="true"]')
+      if (operationsShortcut(e.code, e.repeat, typing, photo, staff?.role, !!festival?.admin)) {
+        e.preventDefault()
+        show(panel === '관리' ? '' : '관리')
+        return
+      }
       if (e.key === 'Escape') {
         if (photo) takePhoto(false)
         else if (!panel && watching) exitWatch()
@@ -636,6 +643,8 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
         )}
         {panel === '설정' && (
           <>
+            {festival?.admin && (staff?.role === 'SUPER_ADMIN' || staff?.role === 'OPERATOR') &&
+              <button onClick={() => show('관리')}>운영자 패널 열기 (H)</button>}
             <label>기본 시점
               <select value={cam.first ? 'first' : 'third'} onChange={e => camera({ first: e.target.value === 'first' })}>
                 <option value="third">3인칭</option><option value="first">1인칭</option></select></label>

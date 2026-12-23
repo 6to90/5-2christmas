@@ -604,3 +604,20 @@ dialog .developer-letter-body p { line-height:1.85; font-size:15px; color:#ecf1f
 .developer-letter-signoff span { color:#c3cedb; font-size:13px; }
 .developer-letter .gold { width:calc(100% - 28px); margin:3px 14px 0; }
 .letter-map-link { width:100%; color:#ffe4aa; border-color:#d7b16785; margin-bottom:12px; }
+
+/* Convertible Chromebooks may report a fine primary pointer while touched. */
+body:has(#game[data-input="touch"]) .actions {
+  bottom:calc(172px + env(safe-area-inset-bottom));
+  max-width:min(94vw,540px);
+  flex-wrap:wrap;
+  justify-content:center;
+}
+body:has(#game[data-input="touch"]) .actions kbd { display:none; }
+body:has(#game[data-input="touch"]) .actions button { min-height:44px; }
+@media (max-height:480px) {
+  body:has(#game[data-input="touch"]) .actions {
+    bottom:max(12px,env(safe-area-inset-bottom));
+    max-width:52vw;
+  }
+  body:has(#game[data-input="touch"]) .actions .interact { font-size:13px; padding-inline:8px; }
+}
