@@ -576,3 +576,31 @@ dialog.archive-dialog[open]:has(.game-archive.playing) > div[role="status"] { di
 .game-archive.playing .archive-game-head button { margin: 0; padding: 8px 10px; font-size: 12px; min-height: 38px; }
 .game-archive.playing .archive-frame { flex: 1 1 0; width: 100%; height: auto; min-height: 0; border: none; border-radius: 0; }
 .game-archive.playing .archive-loading { flex: 1; }
+
+/* The Midtown developer letter is a reader, not another HUD overlay. */
+dialog .developer-letter {
+  border: 1px solid #baa46b55;
+  border-radius: 18px;
+  overflow: hidden;
+  margin-top: 8px;
+  padding: 0 0 12px;
+  background: linear-gradient(155deg,#173a46,#101d30 66%);
+}
+.developer-letter-cover {
+  display: grid;
+  gap: 6px;
+  text-align:center;
+  padding: 25px 14px 22px;
+  background: radial-gradient(ellipse at top,#c24b4433,transparent 75%),linear-gradient(120deg,#143b34,#38243b);
+  border-bottom:1px solid #e3b56f55;
+}
+.developer-letter-cover > span { color:#f2c77b; font-size:10px; font-weight:750; letter-spacing:.14em; }
+.developer-letter-cover h2 { font-size:clamp(22px,5vw,32px); margin:2px 0 0; color:#ffe9ba; }
+.developer-letter-cover small { color:#d6e0dc; }
+.developer-letter-body { padding: 3px clamp(14px,4vw,24px) 15px; }
+dialog .developer-letter-body p { line-height:1.85; font-size:15px; color:#ecf1f7; margin:17px 0; word-break:keep-all; overflow-wrap:anywhere; }
+.developer-letter-signoff { border-top:1px solid #cbb58148; padding-top:17px; display:grid; gap:8px; text-align:center; }
+.developer-letter-signoff strong { color:#ffd98a; font-size:13px; letter-spacing:.08em; }
+.developer-letter-signoff span { color:#c3cedb; font-size:13px; }
+.developer-letter .gold { width:calc(100% - 28px); margin:3px 14px 0; }
+.letter-map-link { width:100%; color:#ffe4aa; border-color:#d7b16785; margin-bottom:12px; }

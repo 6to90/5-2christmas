@@ -2,6 +2,7 @@
 import { decodeFrame } from './frames'
 import { HttpLiveClient } from './http-live-client'
 import { GameArchive } from './GameArchive'
+import { developerLetter, developerLetterAction, developerLetterPanel, nearDeveloperBoard } from './developer-letter'
 import dynamic from 'next/dynamic'
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { rideLabel } from './train'
@@ -267,6 +268,8 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
                       ? '일어나기'
                     : seat && !seatTaken(seat, input.poses.values(), me.id)
                       ? '앉기'
+                    : nearDeveloperBoard(p.x, p.z)
+                      ? developerLetterAction
                     : Math.hypot(p.x - wallSpot.x, p.z - wallSpot.z) < 4
                       ? '메시지 월'
                     : nearbyVehicle
@@ -366,7 +369,8 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
   function interact() {
     if (!action) return
     if (action === '앉기' || action === '일어나기') return send({ type: 'sit' })
-    if (action === '메시지 월') show('메시지 월')
+    if (action === developerLetterAction) show(developerLetterPanel)
+    else if (action === '메시지 월') show('메시지 월')
     else if (action.startsWith('열차 ')) send({ type: 'ride', action: action === '열차 탑승' ? 'board' : undefined })
     else if (action === '차량 하차') send({ type: 'vehicle' })
     else if (action.endsWith(' 탑승')) {
@@ -550,6 +554,24 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
         </div>
         {(notice || status) && <div role="status">{status || notice}</div>}
         {panel === '게임 아카이브' && <GameArchive onExit={() => show('')} />}
+        {panel === developerLetterPanel && (
+          <article className="developer-letter">
+            <div className="developer-letter-cover">
+              <span>CHRISTMAS 2026 · GALAXY CLASS</span>
+              <h2>{developerLetter.title}</h2>
+              <small>은하수반 친구들에게 전하는 개발자의 편지</small>
+            </div>
+            <div className="developer-letter-body">
+              {developerLetter.paragraphs.map((paragraph, i) => <p key={i}>{paragraph}</p>)}
+              <div className="developer-letter-signoff">
+                <strong>{developerLetter.closing}</strong>
+                <span>2026.12 · 개발자 {developerLetter.author}</span>
+              </div>
+            </div>
+            <button className="gold" onClick={() => show('')}>마을로 돌아가기</button>
+          </article>
+        )}
+
         {panel === '이벤트' && data && (
           <Events
             step={step}
@@ -577,6 +599,9 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
           <>
             <h2>어디로 떠날까요?</h2>
             <p>마켓 길 끝의 전구 아치를 지나면 아이스링크예요. 아래에서 모일 장소를 누르면 바로 이동해요.</p>
+            <button className="letter-map-link" onClick={() => show(developerLetterPanel)}>
+              ✉ 미드타운 광장 · 개발자의 편지 읽기
+            </button>
             <div className="destinations">
               {[11, 12, ...places.map((_, i) => i).filter(i => i !== 11 && i !== 12)].map((i) => (
                 <button

@@ -1,3 +1,4 @@
+import { developerBoard } from './developer-letter.ts'
 // World layout V2: deterministic, shared by rendering and collision.
 export type Item = { x: number; y?: number; z: number; yaw?: number; s?: number; color?: string }
 export type Collider = { x: number; z: number; h: number; r?: number; hx?: number; hz?: number; yaw?: number }
@@ -172,6 +173,10 @@ const add = (k: string, it: Item) => (W[k] ??= []).push({ y: height(it.x, it.z),
 // ---- A. central plaza ----
 add('tree-star', { x: 0, z: 0, s: TREE_S })
 circ(0, 0, TREE_S * 0.6, 22)
+// The notice board uses the same geometry dimensions for client and server collision.
+box(developerBoard.x, developerBoard.z, developerBoard.width / 2 + .15,
+  developerBoard.depth / 2 + .08, developerBoard.yaw, 1.1 + developerBoard.height + .48)
+
 
 const giftKinds = ['gift-square', 'gift-tall', 'gift-round']
 for (let i = 0; i < 14; i++) {

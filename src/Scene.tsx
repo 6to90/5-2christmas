@@ -8,6 +8,7 @@ import { NewYork } from './NewYork'
 import { Landmarks } from './Landmarks'
 import { Snow, particleSeed } from './Snow'
 import { FestivalScene, Vehicles } from './FestivalScene'
+import { DeveloperBoard } from './DeveloperBoard'
 import { type Records, district, rink, FIRE, LAKE, festoon, PLAZA, ROADS, W, WORLD_R, halos, height, lakeR, smoke, treeBulbs, TREE_S } from './world'
 
 const CAST = new Set(['cottage', 'stall', 'tree-star', 'streetlamp', 'snowman'])
@@ -309,6 +310,7 @@ export function Scene({ player,records,open,low,found }: { records:Records; open
       ))}
       <Landmarks records={records} found={found} open={open}/>
       <FestivalScene people={records.people} />
+      <DeveloperBoard />
       <Vehicles />
       <Aurora/>
       <TreeLights bulbs={treeBulbs} pulse />
