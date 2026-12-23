@@ -108,8 +108,6 @@ export function FestivalPanel({ view, tab, data, id, online, send, go, travel, t
         <DirectorPanel view={view} admin={admin} people={data.people} />
         <h3>투표와 시상식</h3>
         <div className="festival-controls">
-          <button disabled={view.voting !== 'closed'} onClick={() => admin('voting', { value: 'open' })}>투표 열기</button>
-          <button disabled={view.voting !== 'open'} onClick={() => admin('voting', { value: 'ended' })}>투표 마감</button>
           <label>시상 부문<select value={category} onChange={e => setCategory(Number(e.target.value))}>
             {awards.map((a, i) => <option key={a} value={i}>{a}</option>)}
           </select></label>
