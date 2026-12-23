@@ -26,6 +26,18 @@ test('26 simultaneous school-style HTTPS players sustain movement, rejoin and re
     assert.equal(result.status,200)
     assert.equal(result.close,null)
   }))
+  // The first buffered frame can predate the final join. Establish a full
+  // roster on every client before measuring steady-state movement.
+  let converged=false
+  for(let round=0;round<15;round++) {
+    await delay(200)
+    const snapshots=await Promise.all(peers.map(p=>poll(p,{id:p.pollId,messages:[]})))
+    assert.ok(snapshots.every(r=>r.status===200 && r.close===null))
+    if(snapshots.every(r=>r.frame && decodeFrame(Buffer.from(r.frame,'base64')).poses.length===26)) {
+      converged=true; break
+    }
+  }
+  assert.ok(converged,'all 26 peers must receive the full joined roster before the soak')
   const start=performance.now()
   let rejoins=0
   await Promise.all(peers.map(async (p,i)=>{
@@ -40,6 +52,8 @@ test('26 simultaneous school-style HTTPS players sustain movement, rejoin and re
         assert.equal(r.status,200); assert.equal(r.close,null)
         const retired=await poll(p,{id:oldId,messages:[]})
         assert.equal(retired.close,4001)
+        // Match the real HTTP client's minimum inter-request spacing after join.
+        await delay(160)
         rejoins++; rejoined=true
       }
       const direction=Math.floor(n/15)%4
@@ -52,7 +66,7 @@ test('26 simultaneous school-style HTTPS players sustain movement, rejoin and re
       p.bytes+=Buffer.byteLength(JSON.stringify({frame:r.frame,messages:r.messages}))
       if(r.frame) {
         const poses=decodeFrame(Buffer.from(r.frame,'base64')).poses
-        assert.ok(poses.length>=25 && poses.length<=26)
+        assert.ok(poses.length>=25 && poses.length<=26, `unexpected roster size ${poses.length}, client ${p.id}`)
         assert.ok(poses.some(q=>q.id===p.id))
         p.frames++
       }
