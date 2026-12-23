@@ -573,6 +573,7 @@ export default function Village({ me }: { me: { id: number; name: string } }) {
               <div className="developer-letter-signoff">
                 <strong>{developerLetter.closing}</strong>
                 <span>2026.12 · 개발자 {developerLetter.author}</span>
+                <span>{developerLetter.afterword}</span>
               </div>
             </div>
             <button className="gold" onClick={() => show('')}>마을로 돌아가기</button>

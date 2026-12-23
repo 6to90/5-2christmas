@@ -16,6 +16,7 @@ test('a fresh participant can open the final developer message on desktop and mo
     await expect(dialog.getByRole('heading',{name:'은하수반에게'})).toBeVisible()
     await expect(dialog.getByText(/최우경, 박현준, 김예성입니다/)).toBeVisible()
     await expect(dialog.getByText('함께한 2026년, 고마웠습니다.')).toBeVisible()
+    await expect(dialog.getByText('자브레자브레 쇽박',{exact:true})).toBeVisible()
     for(const width of [360,390,768,1280]){
       await page.setViewportSize({width,height:800})
       await expect(dialog).toBeVisible()

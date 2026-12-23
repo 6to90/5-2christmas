@@ -19,4 +19,5 @@ export const developerLetter = {
     '모두 한 해 동안 정말 수고 많았고, 내년 6학년도 즐겁게 보내요. 메리 크리스마스!',
   ],
   closing: '함께한 2026년, 고마웠습니다.',
+  afterword: '자브레자브레 쇽박',
 } as const
