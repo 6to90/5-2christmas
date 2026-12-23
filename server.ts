@@ -481,20 +481,34 @@ function receive(c: Client, m: Record<string, unknown>) {
   recordsPending = true
   ws.send(JSON.stringify({ ok: type }))
 }
+// Bounded diagnostics: log only reason codes, not names, IPs, cookies or tickets.
+const wsDiagnosticAt = new Map<string, number>()
+function wsDiagnostic(reason: string) {
+  const now = Date.now()
+  if (now - (wsDiagnosticAt.get(reason) || 0) < 5000) return
+  wsDiagnosticAt.set(reason, now)
+  console.info('[live]', reason)
+}
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url || '/', origin)
   if (url.pathname !== '/live') {
     if (dev && req.url?.startsWith('/_next/')) return upgrade(req, socket, head)
     return socket.destroy()
   }
-  const reject = () => socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
-  if (!matchesOrigin(req) || limited(req, 'ws', 240)) return reject()
+  const reject = (reason: string) => {
+    wsDiagnostic('reject:' + reason)
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+  }
+  if (!matchesOrigin(req)) return reject('origin')
+  if (limited(req, 'ws', 240)) return reject('rate-limit')
   try {
     const ticket = url.searchParams.get('ticket')
     const pending = ticket ? socketTickets.get(ticket) : undefined
     if (ticket) socketTickets.delete(ticket)
     const s = pending && pending.expires > Date.now() ? pending.session : ticket ? undefined : session(req)
-    if (!s || s.expires <= Date.now() || ops.active(s.id, 'ban')) return reject()
+    if (!s) return reject(ticket ? (pending ? 'ticket-expired' : 'ticket-not-found') : 'no-session')
+    if (s.expires <= Date.now()) return reject('session-expired')
+    if (ops.active(s.id, 'ban')) return reject('banned')
     sockets.handleUpgrade(req, socket, head, (ws) => {
       const { id, expires, role } = s
       const old = online.get(id)
@@ -536,8 +550,10 @@ server.on('upgrade', (req, socket, head) => {
       }
       online.set(id, c)
       saved.delete(id)
-      ws.on('error', () => ws.terminate())
-      ws.on('close', () => {
+      wsDiagnostic('accepted')
+      ws.on('error', () => { wsDiagnostic('socket-error'); ws.terminate() })
+      ws.on('close', (code) => {
+        wsDiagnostic('close:' + code)
         if (online.get(id) !== c) return
         if (!c.ride && !fleet.mounted(id)) saved.set(id, pose)
         else saved.delete(id)
@@ -557,7 +573,10 @@ server.on('upgrade', (req, socket, head) => {
           start = Date.now()
           count = 0
         }
-        if (online.get(id) !== c || Date.now() >= expires || binary || ++count > 40) return ws.close(1008)
+        if (online.get(id) !== c || Date.now() >= expires || binary || ++count > 40) {
+          wsDiagnostic('policy-close:' + (online.get(id) !== c ? 'duplicate' : Date.now() >= expires ? 'expired' : binary ? 'binary' : 'message-rate'))
+          return ws.close(1008)
+        }
         try {
           receive(c, JSON.parse(data.toString()))
         } catch (e) {
@@ -571,6 +590,7 @@ server.on('upgrade', (req, socket, head) => {
       recordsPending = true
     })
   } catch {
+    wsDiagnostic('upgrade-error')
     socket.destroy()
   }
 })
