@@ -79,7 +79,10 @@ export function OperationsPanel({ staff, people, online, send, watch, now, self 
             {Object.entries(labels).filter(([key]) => root || !['role','ban','unban'].includes(key))
               .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>
-          {action === 'role' && <label>역할<select name="role"><option>PLAYER</option><option>SPECTATOR</option><option>OPERATOR</option></select></label>}
+          {action === 'role' && <>
+            <label>역할<select name="role"><option>PLAYER</option><option>SPECTATOR</option><option>OPERATOR</option></select></label>
+            <p>운영자는 총관리자를 포함해 최대 5명까지 지정할 수 있습니다.</p>
+          </>}
           {(action === 'ban' || action === 'mute') && <label>기간 (분){action === 'ban' && ' · 0은 영구 차단'}
             <input name="minutes" type="number" required min={action === 'ban' ? 0 : 1} max={10080} defaultValue={10} /></label>}
           <label>사유<input name="reason" required maxLength={140} /></label>

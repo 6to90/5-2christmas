@@ -68,7 +68,7 @@ if (!dev && dbPath !== ':memory:' && db.prepare("SELECT 1 FROM sqlite_schema WHE
 }
 initialize(db)
 const festival = new Festival(db)
-const ops = new Operations(db)
+const ops = new Operations(db, adminInvite)
 function roleFor(id: number, invite: unknown): Role {
   return adminInvite && invite === adminInvite ? 'SUPER_ADMIN' : ops.role(id)
 }
