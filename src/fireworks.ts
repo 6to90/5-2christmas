@@ -1,4 +1,4 @@
-export const fireworksInterval=60_000
+export const fireworksInterval=30_000
 export const fireworksDuration=7_500
 export const fireworksMessages=[
   '메리 크리스마스!', '은하수반, 함께해서 고마워!', '2026년의 소중한 추억', '6학년도 화이팅!', 'HAPPY NEW YEAR 2027',

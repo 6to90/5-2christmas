@@ -42,7 +42,8 @@ test('practice race starts only when driving, requires all ordered checkpoints a
   assert.equal(race.laps,2);assert.ok(race.finished>race.started)
   assert.equal(advancePractice(race,at(2),now+1000).started,0)
 })
-test('fireworks cycle once per minute, show multiple different messages, end in 7.5 seconds',()=>{
+test('fireworks cycle every 30 seconds, show multiple different messages, end in 7.5 seconds',()=>{
+  assert.equal(fireworksInterval,30_000)
   assert.equal(fireworksCue(0).active,true)
   assert.equal(fireworksCue(fireworksDuration-1).active,true)
   assert.equal(fireworksCue(fireworksDuration).active,false)
