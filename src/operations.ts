@@ -14,16 +14,20 @@ export type StaffView = {
   audit: { id: number; actor: number; target: number | null; command: string; reason: string; at: number; failure: string | null }[]
 }
 
+const MAX_OPERATORS = 5
+
 export class Operations {
   db: DatabaseSync
-  constructor(db: DatabaseSync) {
+  constructor(db: DatabaseSync, superAdminInvite: string | null = null) {
     this.db = db
+    this.superAdminInvite = superAdminInvite
     db.exec(`CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY REFERENCES people, role TEXT CHECK(role IN ('OPERATOR','SPECTATOR')));
       CREATE TABLE IF NOT EXISTS sanctions(id INTEGER PRIMARY KEY, target INTEGER REFERENCES people, actor INTEGER REFERENCES people,
         kind TEXT, reason TEXT, started INTEGER, expires INTEGER, revoked INTEGER, revoked_by INTEGER REFERENCES people);
       CREATE INDEX IF NOT EXISTS sanction_target ON sanctions(target,kind,revoked);
       CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY, actor INTEGER, target INTEGER, command TEXT, reason TEXT, at INTEGER, failure TEXT);`)
   }
+  private superAdminInvite: string | null
 
   role(id: number): Role {
     const value = this.db.prepare('SELECT role FROM staff WHERE id=?').get(id)?.role
@@ -50,6 +54,14 @@ export class Operations {
       if (m.value === 'PLAYER') this.db.prepare('DELETE FROM staff WHERE id=?').run(target)
       else if (m.value === 'OPERATOR' || m.value === 'SPECTATOR') {
         if (this.active(target, 'ban')) return '제재 중인 참가자입니다.'
+        if (m.value === 'OPERATOR' && targetRole !== 'OPERATOR') {
+          const operators = Number(this.db.prepare("SELECT COUNT(*) n FROM staff WHERE role='OPERATOR'").get()?.n)
+          const superAdmins = this.superAdminInvite
+            ? Number(this.db.prepare('SELECT COUNT(*) n FROM people WHERE invite=?').get(this.superAdminInvite)?.n)
+            : 0
+          if (operators + superAdmins >= MAX_OPERATORS)
+            return '운영자는 총관리자를 포함해 최대 5명까지 지정할 수 있습니다.'
+        }
         this.db.prepare('INSERT OR REPLACE INTO staff VALUES(?,?)').run(target, m.value)
       } else return '역할을 확인하세요.'
       return true
