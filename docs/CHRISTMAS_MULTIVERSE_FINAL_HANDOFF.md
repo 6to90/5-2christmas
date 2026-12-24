@@ -54,7 +54,7 @@ npm run test:e2e
 npm audit --omit=dev --audit-level=high
 ```
 
-- 기본 개발 주소는 `http://localhost:3000`이다. 기존 개발 세션과 데이터를 보존한다. 기본 초대 파일은 `.private/dev-invites.txt`다. 관리자 역할은 `GAME_CODES`에 포함된 코드 하나를 `GAME_ADMIN_CODE`로 지정한 뒤 그 코드로 입장해 확인한다. 운영자 1명과 학생 26명의 입장을 분리하려면 초대 27개가 필요하다.
+- 기본 개발 주소는 `http://localhost:3000`이다. 기존 개발 세션과 데이터를 보존한다. 기본 초대 파일은 `.private/dev-invites.txt`다. 총관리자 역할은 `GAME_CODES`에 포함된 코드 하나를 `GAME_ADMIN_CODE`로 지정한 뒤 그 코드로 입장해 확인한다. 총관리자를 포함해 운영자는 최대 5명이며, 운영 패널에서 참가자를 추가 운영자로 지정할 수 있다. 학생 26명과 운영자 5명이 입장하려면 초대 31개가 필요하다.
 - WASD 이동, Shift 달리기, Space 점프 또는 제동, E 상호작용, Q 눈덩이, C 차량 카메라, F 차량 복구, M 지도, V 인사, Esc 메뉴를 사용한다. 터치에서는 조이스틱, 카메라 드래그와 화면 버튼을 사용한다.
 - 테스트는 임시 SQLite와 가상 초대만 사용한다. Chromium 기본 경로에 필요한 빌드가 없으면 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`에 확인된 호환 브라우저를 지정한다. 캐시의 Headless Shell 1255와 Chrome for Testing 1255를 사용했다. Metal 검증은 후자의 브라우저에 `--use-angle=metal --enable-gpu`를 전달했다.
 - 린트는 임시 설치한 ESLint 9.39.5 및 typescript-eslint 8.76.0의 권장 규칙으로 `app src server.ts tests playwright.config.mjs`에 실행했다. 저장소에 린트 의존성과 스크립트는 추가하지 않았다.
